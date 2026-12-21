@@ -177,7 +177,8 @@
             orders: [{
                 ebay_order_id: orderData.orderId,
                 sales_record_number: orderData.salesRecordNumber,
-                order_date: orderData.datePaid ? new Date(orderData.datePaid).toISOString() : new Date().toISOString(),
+                // No date on the page: leave it out, or the sync would move the order to today.
+                order_date: orderData.datePaid ? new Date(orderData.datePaid).toISOString() : null,
                 date_paid: orderData.datePaid ? new Date(orderData.datePaid).toISOString() : null,
                 item_image_url: orderData.image,
                 quantity: orderData.quantity,

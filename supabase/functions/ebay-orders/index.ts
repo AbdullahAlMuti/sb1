@@ -173,8 +173,10 @@ Deno.serve(async (req) => {
       query = applyFilters(query, status);
 
       const { data, error, count } = await query
+        // Sales record numbers restart over time, so the date leads.
+        .order("order_date", { ascending: false, nullsFirst: false })
         .order("sales_record_number", { ascending: false, nullsFirst: false })
-        .order("order_date", { ascending: false })
+        .order("id", { ascending: false })
         .range(from, to);
 
       if (error) {

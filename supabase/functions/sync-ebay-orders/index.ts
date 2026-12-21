@@ -1,5 +1,6 @@
 import { resolveExtensionCors } from "../_shared/cors.ts";
 import { resolveExtensionOrLegacyAuth, requireFeatureEntitlement, createServiceClient } from "../_shared/extension-session.ts";
+import { isEbayOrderId, pickExistingOrder, resolveOrderStatus } from "../_shared/ebay-order-sync.ts";
 import { checkRateLimit, getClientIp as getRateLimitIp, rateLimitResponse } from "../_shared/rate-limit.ts";
 
 interface EbayOrderPayload {
@@ -37,6 +38,8 @@ interface EbayOrderPayload {
   // eBay dashboard value (from CSV/extension) - optional
   net_profit?: number;
   delivery_date?: string;
+  shipped_on_date?: string;
+  tracking_number?: string;
 }
 
 interface SyncRequest {
@@ -235,7 +238,7 @@ Deno.serve(async (req) => {
 
     for (const order of orders) {
       try {
-        if (!order.ebay_order_id) {
+        if (!isEbayOrderId(order.ebay_order_id)) {
           skipped++;
           continue;
         }
@@ -246,6 +249,12 @@ Deno.serve(async (req) => {
         const addFee = parseNumber(order.add_fee);
         const netProfit = parseNumber(order.net_profit);
 
+        // Sent only when known, so older extension versions never blank them.
+        const shipment: Record<string, string> = {};
+        const shippedAt = parseDate(order.shipped_on_date);
+        if (shippedAt) shipment.shipped_at = shippedAt;
+        if (order.tracking_number) shipment.tracking_number = String(order.tracking_number).slice(0, 200);
+
         const orderData = {
           user_id: userId,
           ebay_order_id: order.ebay_order_id,
@@ -254,7 +263,7 @@ Deno.serve(async (req) => {
           buyer_username: order.buyer_username || null,
           buyer_email: order.buyer_email || null,
           order_date: parseDate(order.order_date) || parseDate(order.date_sold) || new Date().toISOString(),
-          order_status: (transactionAmount === 0 ? "cancelled" : (order.order_status || "paid")).toLowerCase(),
+          order_status: resolveOrderStatus(order.order_status, transactionAmount) ?? "paid",
           total_amount: transactionAmount,
           subtotal: parseNumber(order.subtotal),
           currency: order.currency || "USD",
@@ -280,36 +289,31 @@ Deno.serve(async (req) => {
           delivery_date: parseDate(order.delivery_date),
           synced_at: new Date().toISOString(),
           deleted_at: null,
+          ...shipment,
         };
 
-        // UPSERT LOGIC
-        // UPSERT LOGIC
-        // FIX: Match based on Sales Record Number first to support combined orders (multi-item).
-        // eBay Order ID is shared across items in a combined order, but Sales Record Number is unique per item.
-        let query = supabase
+        const { data: sameOrder, error: lookupError } = await supabase
           .from("ebay_orders")
-          .select("id, add_fee")
-          .eq("user_id", userId);
+          .select("id, sales_record_number, order_status")
+          .eq("user_id", userId)
+          .eq("ebay_order_id", order.ebay_order_id)
+          .order("created_at", { ascending: true });
+        if (lookupError) throw lookupError;
 
-        if (order.sales_record_number) {
-          query = query.eq("sales_record_number", order.sales_record_number);
-        } else {
-          console.log(`[sync-debug] Order ${order.ebay_order_id} missing sales_record_number, fallback to ID`);
-          query = query.eq("ebay_order_id", order.ebay_order_id);
-        }
-
-        const { data: existing } = await query.maybeSingle();
+        const existing = pickExistingOrder(sameOrder ?? [], order.sales_record_number);
 
         if (existing) {
           console.log(`[sync-debug] Duplicate found for ${order.ebay_order_id} (Sale: ${order.sales_record_number || 'N/A'}) - Updating`);
           // PROTECTION: Only update fields that were actually provided in the payload
           // to avoid nulling out existing data (like buyer info from CSV sync)
-          const updateData: any = { synced_at: new Date().toISOString() };
+          const updateData: any = { synced_at: new Date().toISOString(), ...shipment };
+          const status = resolveOrderStatus(order.order_status, transactionAmount, existing.order_status);
+          if (status) updateData.order_status = status;
 
           // Map of fields to check and update if present in the payload
           const fieldsToUpdate = [
             'sales_record_number', 'buyer_name', 'buyer_username', 'buyer_email',
-            'order_status', 'total_amount', 'subtotal', 'currency',
+            'total_amount', 'subtotal', 'currency',
             'shipping_address', 'line_items', 'item_number', 'item_title',
             'custom_label', 'quantity', 'sold_via', 'discount_info',
             'buyer_zip', 'item_image_url', 'shipping_cost', 'ad_fee',
