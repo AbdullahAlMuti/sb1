@@ -464,6 +464,14 @@ const SyncUtils = (() => {
       return '';
     };
 
+    // Exact column names only: a loose match on "Status" picks up eBay's tax status.
+    const columnOf = (names) => headers.find((h) => names.includes(h.toLowerCase()));
+    const exact = (obj, names) => {
+      const column = columnOf(names);
+      return (column && String(obj[column] ?? '').trim()) || null;
+    };
+    const PAID_ON = ['paid on date', 'date paid'];
+
     const aggregatedOrdersMap = new Map();
 
     rawOrders.forEach(o => {
@@ -472,7 +480,11 @@ const SyncUtils = (() => {
         'Order #', 'Order no.', 'Order No'
       ]);
 
-      if (!orderId) return;
+      // The report ends with an "N, record(s) downloaded" line.
+      if (!/^\d[\d-]{5,}/.test(String(orderId).trim())) return;
+
+      const shippedOn = exact(o, ['shipped on date', 'shipped date', 'date shipped']);
+      const trackingNumber = exact(o, ['tracking number']);
 
       const transactionId = pick(o, ['Transaction ID', 'PayPal Transaction ID', 'Paypal Transaction ID']);
       const salesRecordNumber = pick(o, ['Sales Record Number', 'Sales record number', 'Sales Record', 'Sales Record #']);
@@ -505,7 +517,10 @@ const SyncUtils = (() => {
           order_date: pick(o, ['Sale Date', 'Date sold', 'Sold date']),
           date_paid: pick(o, ['Paid On Date', 'Date paid', 'Paid on date']),
           ship_by_date: pick(o, ['Ship By Date', 'Ship by date']),
-          order_status: pick(o, ['Order status', 'Status']) || 'paid',
+          order_status: exact(o, ['order status'])
+            || (shippedOn ? 'shipped' : columnOf(PAID_ON) && !exact(o, PAID_ON) ? 'pending' : 'paid'),
+          shipped_on_date: shippedOn,
+          tracking_number: trackingNumber,
           total_amount: parsePrice(totalRaw),
           subtotal: parsePrice(subtotalRaw),
           currency: pick(o, ['Currency']) || 'USD',
@@ -528,6 +543,11 @@ const SyncUtils = (() => {
         const existing = aggregatedOrdersMap.get(orderId);
         existing.line_items.push(lineItem);
         existing.quantity += parsedQty;
+        existing.tracking_number = existing.tracking_number || trackingNumber;
+        if (shippedOn && !existing.shipped_on_date) {
+          existing.shipped_on_date = shippedOn;
+          if (existing.order_status === 'paid') existing.order_status = 'shipped';
+        }
       }
     });
 
@@ -994,6 +1014,7 @@ const SyncUtils = (() => {
       if (typeof AuthHelper !== 'undefined') return AuthHelper.clearNewAuthSession();
       return Promise.resolve();
     },
+    parseEbayCsv,
     SUPABASE_URL,
     SUPABASE_ANON_KEY
   };

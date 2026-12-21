@@ -9,8 +9,8 @@ export function KeyValueGrid(props: {
     <div className={`grid ${cols} gap-x-4 gap-y-1`}> 
       {props.items.map((it) => (
         <div key={it.label} className="flex items-baseline justify-between gap-3">
-          <span className="text-[10px] text-muted-foreground">{it.label}</span>
-          <span className="text-[11px] font-medium tabular-nums">{it.value}</span>
+          <span className="text-xs text-foreground/60">{it.label}</span>
+          <span className="text-[13px] font-medium tabular-nums">{it.value}</span>
         </div>
       ))}
     </div>

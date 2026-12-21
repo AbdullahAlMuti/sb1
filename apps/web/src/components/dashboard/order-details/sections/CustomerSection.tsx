@@ -25,45 +25,45 @@ export function CustomerSection(props: { order: EbayOrderLike }) {
   return (
     <SectionShell title="Customer">
       <div className="grid grid-cols-1 gap-1.5">
-        <div className="rounded-md border border-border bg-muted/30 p-1.5">
-          <div className="flex items-center gap-2 text-[11px] font-medium">
-            <User className="h-4 w-4 text-muted-foreground" />
+        <div className="">
+          <div className="flex items-center gap-2 text-[13px] font-medium">
+            <User className="h-4 w-4 text-foreground/60" />
             <span className="truncate">{o.buyer_name || ship?.name || o.buyer_username || "—"}</span>
           </div>
           {o.buyer_username ? (
-            <div className="mt-0.5 truncate text-[10px] text-muted-foreground">@{o.buyer_username}</div>
+            <div className="mt-0.5 truncate text-xs text-foreground/60">@{o.buyer_username}</div>
           ) : null}
         </div>
 
-        <div className="rounded-md border border-border bg-muted/30 p-1.5">
-          <div className="flex items-center gap-2 text-[11px] font-medium">
-            <Mail className="h-4 w-4 text-muted-foreground" />
+        <div className="">
+          <div className="flex items-center gap-2 text-[13px] font-medium">
+            <Mail className="h-4 w-4 text-foreground/60" />
             {o.buyer_email ? (
               <a href={`mailto:${o.buyer_email}`} className="truncate text-primary hover:underline">
                 {o.buyer_email}
               </a>
             ) : (
-              <span className="text-muted-foreground">—</span>
+              <span className="text-foreground/60">—</span>
             )}
           </div>
         </div>
 
-        <div className="rounded-md border border-border bg-muted/30 p-1.5">
+        <div className="">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[11px] font-medium">
+              <div className="flex items-center gap-2 text-[13px] font-medium">
                 {/* Requested: WhatsApp icon instead of phone icon */}
-                <WhatsAppLogo className="h-4 w-4 text-muted-foreground" />
+                <WhatsAppLogo className="h-4 w-4 text-foreground/60" />
                 {shippingPhoneRaw ? (
                   <a href={`tel:${shippingPhoneDigits || shippingPhoneRaw}`} className="truncate text-primary hover:underline">
                     {shippingPhoneRaw}
                   </a>
                 ) : (
-                  <span className="text-muted-foreground">—</span>
+                  <span className="text-foreground/60">—</span>
                 )}
               </div>
               {!whatsappHref && shippingPhoneRaw ? (
-                <div className="mt-0.5 text-[10px] text-muted-foreground">Needs country code for WhatsApp.</div>
+                <div className="mt-0.5 text-xs text-foreground/60">Needs country code for WhatsApp.</div>
               ) : null}
             </div>
 

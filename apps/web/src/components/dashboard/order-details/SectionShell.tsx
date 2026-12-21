@@ -8,8 +8,8 @@ export function SectionShell(props: {
   className?: string;
 }) {
   return (
-    <section className={cn("rounded-lg border border-border p-2", props.className)}>
-      <div className="text-[11px] font-semibold leading-none">{props.title}</div>
+    <section className={cn("border-t border-border py-4", props.className)}>
+      <div className="text-[13px] font-semibold">{props.title}</div>
       <div className="mt-2">{props.children}</div>
     </section>
   );

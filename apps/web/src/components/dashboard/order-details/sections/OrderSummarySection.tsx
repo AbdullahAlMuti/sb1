@@ -11,9 +11,10 @@ export function OrderSummarySection(props: { order: EbayOrderLike }) {
     <SectionShell title="Summary">
       <KeyValueGrid
         items={[
-          { label: "Created", value: formatDate(o.created_at) },
           { label: "Order date", value: formatDate(o.order_date) },
           { label: "Ship by", value: formatDate(o.ship_by_date) },
+          ...(o.shipped_at ? [{ label: "Shipped", value: formatDate(o.shipped_at) }] : []),
+          ...(o.tracking_number ? [{ label: "Tracking", value: o.tracking_number }] : []),
           {
             label: "Total",
             value: <span className="font-semibold">{formatMoney(o.total_amount, o.currency || "USD")}</span>,
