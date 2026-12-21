@@ -1,13 +1,12 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@repo/auth/hooks/useAuth";
 import { useExtensionStatus } from "@/hooks/useExtensionStatus";
 import { supabase } from "@repo/api-client/supabase/client";
-import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/components/ui/card";
-import { Button, buttonVariants } from "@repo/ui/components/ui/button";
-import { Badge, badgeVariants } from "@repo/ui/components/ui/badge";
-import { Input } from "@repo/ui/components/ui/input";
-import { Calendar } from "@repo/ui/components/ui/calendar";
-import { Checkbox } from "@repo/ui/components/ui/checkbox";
+import { Button } from "@repo/ui/components/ui/button";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
+} from "@repo/ui/components/ui/dropdown-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,95 +17,36 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@repo/ui/components/ui/alert-dialog";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@repo/ui/components/ui/popover";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@repo/ui/components/ui/table";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@repo/ui/components/ui/select";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@repo/ui/components/ui/tooltip";
-import { Tabs, TabsList, TabsTrigger } from "@repo/ui/components/ui/tabs";
-import { RefreshCw, Search, Download, ShoppingBag, CalendarIcon, X, ExternalLink, CheckCircle2, AlertCircle, Clock, Plug, PlugZap, MoreVertical, Maximize2, ArrowUpDown, ChevronDown, Truck, MessageSquare, Star, MapPin, Tag, Trash2, Zap } from "lucide-react";
-import { format, isWithinInterval, startOfDay, endOfDay, formatDistanceToNow, subDays, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear, subWeeks, subMonths, subYears } from "date-fns";
+import { ChevronLeft, ChevronRight, ChevronsUpDown, Download, ExternalLink, Eye, EyeOff, RefreshCw, Search, X } from "lucide-react";
+import { format, startOfDay, endOfDay, formatDistanceToNow, subDays, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear, subWeeks, subMonths, subYears } from "date-fns";
 import { toast } from "sonner";
 import { cn } from "@repo/ui/lib/utils";
 import { DateRange } from "react-day-picker";
 import { OrderDetailsDrawer } from "@/components/dashboard/OrderDetailsDrawer";
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationNext,
-  PaginationPrevious,
-} from "@repo/ui/components/ui/pagination";
+import { OrdersMetrics } from "@/components/dashboard/ebay-orders/OrdersMetrics";
+import { OrdersTable } from "@/components/dashboard/ebay-orders/OrdersTable";
+import { PeriodPicker } from "@/components/dashboard/ebay-orders/PeriodPicker";
+import { useOrderMetrics } from "@/components/dashboard/ebay-orders/useOrderMetrics";
+import { ebayOrderUrl, isKnownStatus, isRealOrder, maskBuyer, statusLabel } from "@/components/dashboard/ebay-orders/order-utils";
+import type { EbayOrder } from "@/components/dashboard/ebay-orders/types";
 
-const AmazonIcon = () => null; // Placeholder to be removed later if not used
+const PAGE_SIZES = [25, 50, 100];
+const HIDE_BUYERS_KEY = "ss-orders-hide-buyers";
+
+const listOrders = async (body: Record<string, unknown>) => {
+  const call = () => supabase.functions.invoke("ebay-orders", { method: "POST", body: { op: "list", ...body } });
+  let result = await call();
+  // One retry for network drops and server hiccups; 4xx answers are final.
+  const status = (result.error as any)?.context?.status;
+  if (result.error && (status === undefined || status >= 500)) {
+    await new Promise((r) => setTimeout(r, 800));
+    result = await call();
+  }
+  if (Array.isArray(result.data?.orders)) result.data.orders = result.data.orders.filter(isRealOrder);
+  return result;
+};
 
 type PeriodPreset = "all" | "last90days" | "today" | "yesterday" | "thisweek" | "lastweek" | "thismonth" | "lastmonth" | "thisyear" | "lastyear" | "custom" | (string & {});
-
-interface EbayOrder {
-  id: string;
-  ebay_order_id: string;
-  buyer_name: string | null;
-  buyer_username: string | null;
-  buyer_email: string | null;
-  order_date: string | null;
-  order_status: string | null;
-  total_amount: number | null;
-  subtotal: number | null;
-  currency: string | null;
-  shipping_address: any;
-  line_items: any;
-  platform: string | null;
-  synced_at: string | null;
-  created_at: string;
-  // New fields
-  item_number: string | null;
-  item_title: string | null;
-  custom_label: string | null;
-  quantity: number | null;
-  sold_via: string | null;
-  discount_info: string | null;
-  ship_by_date: string | null;
-  date_sold: string | null;
-  date_paid: string | null;
-  buyer_zip: string | null;
-  item_image_url: string | null;
-  shipping_cost: number | null;
-  earnings: number | null;
-  add_fee: number | null;
-  sales_record_number: string | number | null;
-  amazon_price: number | null;
-  delivery_date: string | null;
-  deleted_at?: string | null;
-  // Join data
-  order_enrichments?: {
-    supplier_order_number: string | null;
-    supplier_cost: number | null;
-    supplier_arriving_date: string | null;
-    supplier_order_date: string | null;
-    tracking: string | null;
-  } | null;
-}
 
 interface SyncStatus {
   lastSync: Date | null;
@@ -118,21 +58,41 @@ export default function EbayOrders() {
   const { user, session } = useAuth();
   const extensionStatus = useExtensionStatus();
 
-  const PAGE_SIZE = 100;
+  const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalRevenue, setTotalRevenue] = useState(0);
+  const [periodReady, setPeriodReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [searchInput, setSearchInput] = useState("");
+  const [metricsKey, setMetricsKey] = useState(0);
+  const [hideBuyers, setHideBuyers] = useState(() => localStorage.getItem(HIDE_BUYERS_KEY) === "1");
+  const latestRequest = useRef(0);
+
+  // Search sent from the header: look through every order, not just one month.
+  const location = useLocation();
+  const headerSearch = (location.state as { search?: string } | null)?.search;
+  const navigate = useNavigate();
+  const openedBySearch = useRef(Boolean(headerSearch));
+  useEffect(() => {
+    if (!headerSearch) return;
+    openedBySearch.current = true;
+    setSearchInput(headerSearch);
+    setSearchQuery(headerSearch);
+    setStatusFilter("all");
+    setPeriodPreset("all");
+    setCurrentPage(1);
+    // Used once: a reload should open the page normally.
+    navigate(location.pathname, { replace: true, state: null });
+  }, [headerSearch, location.pathname, navigate]);
 
   const [totalOrders, setTotalOrders] = useState(0);
   const [orders, setOrders] = useState<EbayOrder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isAutoRefreshing, setIsAutoRefreshing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>({
     lastSync: null,
     isActive: false,
     orderCount: null,
   });
 
-  const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>(() => `month:${format(new Date(), "yyyy-MM")}`);
@@ -152,18 +112,6 @@ export default function EbayOrders() {
 
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<EbayOrder | null>(null);
-  const [serverCounts, setServerCounts] = useState({
-    all: 0,
-    pending: 0,
-    processing: 0,
-    shipped: 0,
-    completed: 0,
-    cancelled: 0,
-    refunded: 0,
-  });
-
-  // Removed Amazon fulfillment states
-
   // Generate options for the last 12 months
   const monthOptions = useMemo(() => {
     const options = [];
@@ -177,6 +125,51 @@ export default function EbayOrders() {
     }
     return options;
   }, []);
+
+  // Open on the most recent month that has orders, not on an empty current month.
+  useEffect(() => {
+    if (!user?.id) return;
+    let stale = false;
+    (async () => {
+      try {
+        const newest = async (column: "order_date" | "synced_at") => {
+          const { data } = await (supabase as any)
+            .from("ebay_orders")
+            .select(column)
+            .eq("user_id", user.id)
+            .is("deleted_at", null)
+            .not(column, "is", null)
+            .order(column, { ascending: false })
+            .limit(1);
+          return data?.[0]?.[column] ? new Date(data[0][column]) : null;
+        };
+        const [latest, lastSync] = await Promise.all([newest("order_date"), newest("synced_at")]);
+        if (!stale && lastSync) setSyncStatus((prev) => ({ ...prev, lastSync }));
+        if (!stale && !openedBySearch.current && latest && latest < startOfMonth(new Date())) {
+          setPeriodPreset(`month:${format(latest, "yyyy-MM")}`);
+          setDateRange({ from: startOfMonth(latest), to: endOfMonth(latest) });
+        }
+      } catch (e) {
+        console.error("Couldn't find the latest order month", e);
+      } finally {
+        if (!stale) setPeriodReady(true);
+      }
+    })();
+    return () => { stale = true; };
+  }, [user?.id]);
+
+  // Wait for a pause in typing before searching.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const next = searchInput.trim();
+      if (next === searchQuery) return;
+      setCurrentPage(1);
+      setSearchQuery(next);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [searchInput, searchQuery]);
+
+  const { metrics, isLoading: metricsLoading, failed: metricsFailed } = useOrderMetrics(user?.id, dateRange, periodReady, metricsKey);
 
   // Helper function to get date range based on period preset
   const getDateRangeFromPreset = (preset: PeriodPreset): DateRange | undefined => {
@@ -247,11 +240,15 @@ export default function EbayOrders() {
       case "lastmonth": return "Last month";
       case "thisyear": return "This year";
       case "lastyear": return "Last year";
-      case "custom": return "Custom";
+      case "custom":
+        return dateRange?.from
+          ? `${format(dateRange.from, "MMM d, yyyy")} – ${format(dateRange.to ?? dateRange.from, "MMM d, yyyy")}`
+          : "Custom range";
       default:
         if (preset.startsWith("month:")) {
           const [_, dateStr] = preset.split(":");
-          const date = new Date(dateStr + "-01");
+          const [year, month] = dateStr.split("-").map(Number);
+          const date = new Date(year, month - 1, 1);
           if (!isNaN(date.getTime())) {
             return format(date, "MMMM yyyy");
           }
@@ -283,77 +280,64 @@ export default function EbayOrders() {
   const fetchOrders = useCallback(async (silent = false) => {
     // Avoid firing the query before the auth session is fully hydrated.
     // (This can happen briefly during redirects and would result in a 401/RLS error.)
-    if (!user?.id || !session?.access_token) return;
+    if (!user?.id || !session?.access_token || !periodReady) return;
 
-    if (!silent) {
-      setIsLoading(true);
-    } else {
-      setIsAutoRefreshing(true);
-    }
+    const request = ++latestRequest.current;
+    if (!silent) setIsLoading(true);
 
     try {
-      const { data, error } = await supabase.functions.invoke("ebay-orders", {
-        method: "POST",
-        body: {
-          op: "list",
-          page: currentPage,
-          limit: PAGE_SIZE,
-          search: searchQuery || undefined,
-          status: statusFilter || "all",
-          dateFrom: dateRange?.from ? dateRange.from.toISOString() : undefined,
-          dateTo: dateRange?.to ? dateRange.to.toISOString() : undefined,
-        },
+      const { data, error } = await listOrders({
+        page: currentPage,
+        limit: pageSize,
+        search: searchQuery || undefined,
+        status: statusFilter || "all",
+        dateFrom: dateRange?.from ? dateRange.from.toISOString() : undefined,
+        dateTo: dateRange?.to ? dateRange.to.toISOString() : undefined,
       });
-
+      // A newer search or filter has already been sent; ignore this answer.
+      if (request !== latestRequest.current) return;
       if (error) throw error;
 
-
-
       const orders = (data?.orders as EbayOrder[]) || [];
+      const total = Number(data?.total || 0);
       setOrders(orders);
-      setTotalOrders(Number(data?.total || 0));
-      setTotalRevenue(Number(data?.totalRevenue || 0));
-      if (data?.counts) {
-        setServerCounts({
-          all: Number(data.counts.all || 0),
-          pending: Number(data.counts.pending || 0),
-          processing: Number(data.counts.processing || 0),
-          shipped: Number(data.counts.shipped || 0),
-          completed: Number(data.counts.completed || 0),
-          cancelled: Number(data.counts.cancelled || 0),
-          refunded: Number(data.counts.refunded || 0),
-        });
-      }
-      setLastRefresh(new Date());
+      setTotalOrders(total);
+      setLoadError(null);
+      setCurrentPage((p) => Math.min(p, Math.max(1, Math.ceil(total / pageSize))));
       // Derive last sync time from the most recently synced order in this batch
       const syncDates = orders
         .map(o => o.synced_at ? new Date(o.synced_at) : null)
         .filter(Boolean) as Date[];
       if (syncDates.length > 0) {
         const latestSync = new Date(Math.max(...syncDates.map(d => d.getTime())));
-        setSyncStatus(prev => ({ ...prev, lastSync: latestSync }));
+        setSyncStatus(prev => ({ ...prev, lastSync: prev.lastSync && prev.lastSync > latestSync ? prev.lastSync : latestSync }));
       }
     } catch (error: any) {
+      if (request !== latestRequest.current) return;
       console.error("Error fetching eBay orders:", error);
+      let msg = "Check your connection and try again.";
+      // supabase-js hides the real reason in error.context (the Response).
+      try {
+        const body = await error?.context?.json?.();
+        if (body?.error && typeof body.error === "string") msg = body.error;
+      } catch {
+        /* keep generic message */
+      }
       if (!silent) {
-        let msg =
-          typeof error?.message === "string" && error.message.length
-            ? error.message
-            : "Failed to load eBay orders";
-        // supabase-js hides the real reason in error.context (the Response).
-        try {
-          const body = await error?.context?.json?.();
-          if (body?.error && typeof body.error === "string") msg = body.error;
-        } catch {
-          /* keep generic message */
-        }
-        toast.error(msg);
+        // Rows from the previous filter would be misleading under the new one.
+        setOrders([]);
+        setTotalOrders(0);
+        setLoadError(msg);
       }
     } finally {
-      setIsLoading(false);
-      setIsAutoRefreshing(false);
+      if (request === latestRequest.current) setIsLoading(false);
     }
-  }, [user?.id, session?.access_token, currentPage, searchQuery, statusFilter, dateRange]);
+  }, [user?.id, session?.access_token, periodReady, currentPage, pageSize, searchQuery, statusFilter, dateRange]);
+
+  const refresh = () => {
+    fetchOrders();
+    setMetricsKey((k) => k + 1);
+  };
 
   // Initial fetch
   useEffect(() => {
@@ -388,7 +372,7 @@ export default function EbayOrders() {
           if (matchesSearch) {
             setOrders(prev => {
               if (prev.find(o => o.id === newOrder.id)) return prev;
-              return [newOrder, ...prev].slice(0, PAGE_SIZE);
+              return [newOrder, ...prev].slice(0, pageSize);
             });
             setTotalOrders(t => t + 1);
             setNewOrderIds(prev => new Set([...prev, newOrder.id]));
@@ -401,13 +385,7 @@ export default function EbayOrders() {
             }, 5000);
           }
 
-          setServerCounts(prev => {
-            const next = { ...prev, all: prev.all + 1 };
-            const s = (newOrder.order_status?.toLowerCase()) as any;
-            if (s === 'paid') { if (next.pending !== undefined) next.pending++; }
-            else if (s && (next as any)[s] !== undefined) (next as any)[s]++;
-            return next;
-          });
+          setMetricsKey((k) => k + 1);
         }
       )
       .subscribe();
@@ -415,7 +393,7 @@ export default function EbayOrders() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user?.id, searchQuery]);
+  }, [user?.id, searchQuery, pageSize]);
 
   // 📡 Realtime Part 2: Dynamic UPDATE listener (Targeted logic)
   useEffect(() => {
@@ -438,7 +416,6 @@ export default function EbayOrders() {
           },
           (payload: any) => {
             const updatedOrder = payload.new as EbayOrder;
-            const oldOrder = payload.old as EbayOrder;
 
             // Visual feedback
             setUpdatedOrderIds(prev => new Set([...prev, updatedOrder.id]));
@@ -450,7 +427,7 @@ export default function EbayOrders() {
               });
             }, 3000);
 
-            setOrders(prev => prev.map(o => o.id === updatedOrder.id ? updatedOrder : o));
+            setOrders(prev => prev.map(o => o.id === updatedOrder.id ? { ...o, ...updatedOrder } : o));
 
             // Logic to remove from "processing" once we have profit/earnings
             if (updatedOrder.add_fee !== null) {
@@ -462,19 +439,7 @@ export default function EbayOrders() {
               });
             }
 
-            // Sync counts if status changed
-            if (oldOrder?.order_status && updatedOrder.order_status !== oldOrder.order_status) {
-              setServerCounts(prev => {
-                const next = { ...prev };
-                const oldS = oldOrder.order_status?.toLowerCase() as any;
-                const newS = updatedOrder.order_status?.toLowerCase() as any;
-                if (oldS === 'paid') { if (next.pending > 0) next.pending--; }
-                else if (oldS && (next as any)[oldS] > 0) (next as any)[oldS]--;
-                if (newS === 'paid') { if (next.pending !== undefined) next.pending++; }
-                else if (newS && (next as any)[newS] !== undefined) (next as any)[newS]++;
-                return next;
-              });
-            }
+            setMetricsKey((k) => k + 1);
           }
         )
         .subscribe();
@@ -488,20 +453,7 @@ export default function EbayOrders() {
   // Orders are already filtered server-side (search/status/date) for the current page.
   const filteredOrders = orders;
 
-  const latestDate = useMemo(() => {
-    if (orders.length === 0) return null;
-    const dates = orders
-      .map(o => o.order_date)
-      .filter(Boolean)
-      .map(d => new Date(d!).getTime());
-    if (dates.length === 0) return null;
-    return new Date(Math.max(...dates)).toDateString();
-  }, [orders]);
-
-
-  const statusTabCounts = serverCounts;
-
-  const totalPages = useMemo(() => Math.max(1, Math.ceil(totalOrders / PAGE_SIZE)), [totalOrders]);
+  const totalPages = useMemo(() => Math.max(1, Math.ceil(totalOrders / pageSize)), [totalOrders, pageSize]);
 
   const isAllVisibleSelected = useMemo(() => {
     if (filteredOrders.length === 0) return false;
@@ -564,12 +516,13 @@ export default function EbayOrders() {
       toast.error("Failed to delete orders");
     } finally {
       fetchOrders(true);
+      setMetricsKey((k) => k + 1);
     }
   };
 
   const handleOrderProcessing = (order: EbayOrder) => {
     // Open eBay order details page directly (works even without extension content script listening)
-    const url = `https://www.ebay.com/mesh/ord/details?mode=SH&srn=${order.sales_record_number || ""}&orderid=${order.ebay_order_id}&source=Orders&ru=https%3A%2F%2Fwww.ebay.com%2Fsh%2Ford`;
+    const url = ebayOrderUrl(order);
 
     // Check if extension is installed to avoid double-opening tabs
     const isExtensionInstalled = (window as any).__SELLERSUIT_EXTENSION_INSTALLED__;
@@ -583,43 +536,17 @@ export default function EbayOrders() {
     }
 
     // UI fallback: mark as processing locally
-    setProcessingOrderIds((prev) => new Set([...prev, order.id]));
+    if (isExtensionInstalled) setProcessingOrderIds((prev) => new Set([...prev, order.id]));
 
-    // Optimistically update the order in the list to trigger re-render
-    setOrders(prev => prev.map(o => o.id === order.id ? { ...o, order_status: 'processing' } : o));
-
-    toast.success("Opening eBay Order...", {
-      description: "Scraper will sync earnings automatically.",
+    toast.success("Opening the order on eBay", {
+      description: isExtensionInstalled
+        ? "Its net earnings will appear here once the extension has read them."
+        : "Install the SellerSuit extension to sync net earnings.",
       duration: 3000
     });
   };
 
   // Removed handleOrderFulfillment (Amazon Fulfillment)
-
-  const getStatusBadge = (order: EbayOrder) => {
-    const statusLower = order.order_status?.toLowerCase() || "pending";
-
-    if (processingOrderIds.has(order.id) || order.order_status?.toLowerCase() === 'processing') {
-      return (
-        <Badge variant="outline" className="gap-1.5 border-green-500/25 bg-green-500/10 text-green-600 animate-pulse font-medium">
-          <RefreshCw className="h-3 w-3 animate-spin" />
-          Processing
-        </Badge>
-      );
-    }
-
-    return (
-      <Badge variant="outline" className={cn(
-        "capitalize font-medium shadow-sm",
-        statusLower === 'completed' && "border-green-500/25 bg-green-500/10 text-green-600",
-        statusLower === 'shipped' && "border-blue-500/25 bg-blue-500/10 text-blue-600",
-        statusLower === 'cancelled' && "border-red-500/25 bg-red-500/10 text-red-600",
-        statusLower === 'pending' && "border-amber-500/25 bg-amber-500/10 text-amber-600",
-      )}>
-        {statusLower}
-      </Badge>
-    );
-  };
 
   const exportToCSV = async () => {
     let ordersToExport = filteredOrders;
@@ -636,17 +563,13 @@ export default function EbayOrders() {
         let hasMore = true;
         
         while (hasMore) {
-          const { data, error } = await supabase.functions.invoke("ebay-orders", {
-            method: "POST",
-            body: {
-              op: "list",
-              page,
-              limit: 100, // Edge function enforces max 100 per request
-              search: searchQuery || undefined,
-              status: "all", // Force "all" to include cancelled orders as requested
-              dateFrom: dateRange?.from ? dateRange.from.toISOString() : undefined,
-              dateTo: dateRange?.to ? dateRange.to.toISOString() : undefined,
-            },
+          const { data, error } = await listOrders({
+            page,
+            limit: 100, // Edge function enforces max 100 per request
+            search: searchQuery || undefined,
+            status: "all", // Force "all" to include cancelled orders as requested
+            dateFrom: dateRange?.from ? dateRange.from.toISOString() : undefined,
+            dateTo: dateRange?.to ? dateRange.to.toISOString() : undefined,
           });
           
           if (error) throw error;
@@ -654,7 +577,7 @@ export default function EbayOrders() {
           const batch = data?.orders || [];
           allFetchedOrders = [...allFetchedOrders, ...batch];
           
-          if (batch.length < 100 || allFetchedOrders.length >= (data?.total || 0)) {
+          if (page * 100 >= (data?.total || 0)) {
             hasMore = false;
           } else {
             page++;
@@ -717,718 +640,197 @@ export default function EbayOrders() {
     toast.success(`Exported ${ordersToExport.length} orders successfully`);
   };
 
-  const stats = useMemo(() => {
-    const total = statusTabCounts.all;
-    const completed = statusTabCounts.completed + statusTabCounts.shipped;
-    const pending = statusTabCounts.pending + statusTabCounts.processing;
-    const cancelled = statusTabCounts.cancelled;
-    return { total, completed, pending, cancelled };
-  }, [statusTabCounts]);
+  const visibleOrders = useMemo(() => (hideBuyers ? orders.map(maskBuyer) : orders), [orders, hideBuyers]);
+  const drawerOrder = selectedOrder && hideBuyers ? maskBuyer(selectedOrder) : selectedOrder;
 
-  const statsPct = useMemo(() => {
-    const denom = Math.max(1, stats.total);
-    return {
-      completed: Math.round((stats.completed / denom) * 100),
-      pending: Math.round((stats.pending / denom) * 100),
-      cancelled: Math.round((stats.cancelled / denom) * 100),
-    };
-  }, [stats]);
+  const tabs = useMemo(() => {
+    const found = metrics?.statusCounts ?? [];
+    const list = [{ value: "all", label: "All", count: metrics?.rowCount ?? null as number | null }];
+    for (const s of found.filter((f) => isKnownStatus(f.status))) list.push({ value: s.status, label: statusLabel(s.status), count: s.count });
+    if (statusFilter !== "all" && !found.some((s) => s.status === statusFilter)) {
+      list.push({ value: statusFilter, label: statusLabel(statusFilter), count: 0 });
+    }
+    return list;
+  }, [metrics, statusFilter]);
+
+  // The server still counts the rows isRealOrder drops; the filter counts don't.
+  const shownTotal = (!searchQuery && !metricsLoading && tabs.find((t) => t.value === statusFilter)?.count) || totalOrders;
+  const firstShown = totalOrders === 0 ? 0 : (currentPage - 1) * pageSize + 1;
+  const lastShown = Math.min(currentPage * pageSize, shownTotal);
+  const outline = "h-8 gap-2 rounded-full bg-card px-3 shadow-none text-[13px] font-medium hover:bg-muted hover:text-foreground";
 
   return (
-    <div className="space-y-4">
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2">
-          <Card className="h-full flex flex-col">
-            <CardHeader className="px-5 py-4 pb-2">
-              <div className="flex items-center justify-between gap-3">
-                <CardTitle className="text-sm font-semibold text-foreground">Order Overview</CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent className="px-5 pb-4 pt-0">
-              <div className="flex flex-col gap-4">
-                <div className="flex items-end justify-between gap-4">
-                  <div>
-                    <div className="text-xs text-muted-foreground">Total Order</div>
-                    <div className="text-3xl font-bold tracking-tight">{stats.total.toLocaleString()}</div>
-                  </div>
-                  <div className="text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <div className="text-xs text-muted-foreground">Total Revenue</div>
-                      <span className="text-[10px] font-medium text-emerald-700 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-full">
-                        Confirmed
-                      </span>
-                    </div>
-                    <div className="text-3xl font-bold tracking-tight text-green-600">
-                      ${totalRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground/70 mt-0.5">
-                      Sum of buyer payments (before fees)
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="flex items-center gap-2">
-                    <span className="h-4 w-1 rounded-full bg-primary" />
-                    <div>
-                      <div className="text-[11px] text-muted-foreground">Completed</div>
-                      <div className="text-sm font-semibold">{stats.completed}</div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="h-4 w-1 rounded-full bg-accent" />
-                    <div>
-                      <div className="text-[11px] text-muted-foreground">Pending</div>
-                      <div className="text-sm font-semibold">{stats.pending}</div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="h-4 w-1 rounded-full bg-destructive" />
-                    <div>
-                      <div className="text-[11px] text-muted-foreground">Cancelled</div>
-                      <div className="text-sm font-semibold">{stats.cancelled}</div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="h-3 w-full rounded-full bg-muted overflow-hidden">
-                  <div className="h-full flex">
-                    <div
-                      className="h-full bg-primary"
-                      style={{ width: `${(stats.completed / Math.max(1, stats.total)) * 100}%` }}
-                    />
-                    <div
-                      className="h-full bg-accent"
-                      style={{ width: `${(stats.pending / Math.max(1, stats.total)) * 100}%` }}
-                    />
-                    <div
-                      className="h-full bg-destructive"
-                      style={{ width: `${(stats.cancelled / Math.max(1, stats.total)) * 100}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+    // Edge to edge: cancels the padding EbayLayout puts around every page.
+    <div className="-m-4 min-h-[calc(100vh-4rem)] bg-card sm:-m-5 lg:-m-6">
+      <header className="flex items-center justify-between gap-3 px-4 pb-1 pt-4 sm:px-7">
+        <div className="min-w-0 md:flex md:items-baseline md:gap-3">
+          <h1 className="font-[inherit] text-base font-semibold leading-6">Orders</h1>
+          <p className="truncate text-xs text-foreground/60" title={!extensionStatus.isChecking && !extensionStatus.isInstalled ? "Connect the SellerSuit extension to sync new orders" : undefined}>
+            {syncStatus.isActive
+              ? "Waiting for eBay Seller Hub to sync…"
+              : syncStatus.lastSync
+                ? Date.now() - syncStatus.lastSync.getTime() < 86_400_000
+                  ? `Synced from eBay ${formatDistanceToNow(syncStatus.lastSync, { addSuffix: true })}`
+                  : `Last synced ${format(syncStatus.lastSync, "MMM d, yyyy")}`
+                : "Your eBay sales in one place"}
+          </p>
         </div>
-
-        <div>
-          <Card className="h-full flex flex-col">
-            <CardHeader className="px-5 py-4 pb-2">
-              <CardTitle className="text-sm font-semibold text-foreground">Revenue</CardTitle>
-            </CardHeader>
-            <CardContent className="px-5 pb-4 pt-0">
-              <div className="flex items-center gap-4">
-                <div
-                  className="h-24 w-24 rounded-full shrink-0"
-                  style={{
-                    background: `conic-gradient(
-                      hsl(var(--primary)) 0 ${statsPct.completed}%,
-                      hsl(var(--accent)) ${statsPct.completed}% ${statsPct.completed + statsPct.pending}%,
-                      hsl(var(--destructive)) ${statsPct.completed + statsPct.pending}% 100%
-                    )`,
-                  }}
-                  aria-label="Order status distribution"
-                />
-                <div className="space-y-2 text-sm flex-1">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full bg-primary" />
-                      <span className="text-muted-foreground">Completed</span>
-                    </div>
-                    <span className="font-medium">{statsPct.completed}%</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full bg-accent" />
-                      <span className="text-muted-foreground">Pending</span>
-                    </div>
-                    <span className="font-medium">{statsPct.pending}%</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full bg-destructive" />
-                      <span className="text-muted-foreground">Cancelled</span>
-                    </div>
-                    <span className="font-medium">{statsPct.cancelled}%</span>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button variant="outline" size="sm" className={outline} onClick={exportToCSV} aria-label="Export to CSV">
+            <Download className="h-4 w-4 text-foreground/60" />
+            <span className="hidden lg:inline">Export</span>
+          </Button>
+          <Button variant="outline" size="sm" className={outline} onClick={triggerExtensionSync}>
+            <ExternalLink className="h-4 w-4 text-foreground/60" />
+            <span><span className="hidden sm:inline">Open </span>Seller Hub</span>
+          </Button>
         </div>
-      </div>
+      </header>
 
-      {/* Order Management Bar - Placed under overview */}
-      <Card className="border-border">
-        <CardContent className="p-3">
-          <div className="flex flex-col lg:flex-row lg:items-center gap-3">
-            {/* Left: Title with count */}
-            <div className="flex items-center gap-2 min-w-fit">
-              <h2 className="text-base font-semibold whitespace-nowrap">
-                Orders <span className="text-muted-foreground">({totalOrders.toLocaleString()})</span>
-              </h2>
-            </div>
+      <OrdersMetrics
+        period={
+          <PeriodPicker
+            value={periodPreset}
+            label={getPeriodLabel(periodPreset)}
+            range={dateRange}
+            months={monthOptions}
+            onPreset={(v) => {
+              setPeriodPreset(v);
+              setCurrentPage(1);
+            }}
+            onCustom={(r) => {
+              setPeriodPreset("custom");
+              setDateRange({ from: startOfDay(r.from), to: endOfDay(r.to) });
+              setCurrentPage(1);
+            }}
+          />
+        }
+        metrics={metrics} isLoading={metricsLoading} failed={metricsFailed} onRetry={() => setMetricsKey((k) => k + 1)} />
 
-            {/* Center: Controls */}
-            <div className="flex flex-1 flex-wrap items-center gap-2">
-              {/* Search */}
-              <div className="relative w-full sm:w-[200px] lg:w-[240px]">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search..."
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setCurrentPage(1);
-                    setSearchQuery(e.target.value);
-                  }}
-                  className="pl-9 h-9 text-sm"
-                />
-              </div>
-
-              {/* Status Filter */}
-              <Select value={statusFilter} onValueChange={(v) => {
-                setCurrentPage(1);
-                setStatusFilter(v);
-              }}>
-                <SelectTrigger className="w-full sm:w-[160px] h-9 text-sm">
-                  <SelectValue>
-                    <span className="flex items-center gap-1.5">
-                      <span className="text-muted-foreground">Status:</span>
-                      <span className="font-medium">
-                        {statusFilter === "all" ? `All orders` : statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1)}
-                      </span>
-                    </span>
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent className="bg-popover z-50">
-                  <SelectItem value="all">All orders</SelectItem>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="processing">Processing</SelectItem>
-                  <SelectItem value="shipped">Shipped</SelectItem>
-                  <SelectItem value="completed">Completed</SelectItem>
-                  <SelectItem value="cancelled">Cancelled</SelectItem>
-                  <SelectItem value="refunded">Refunded</SelectItem>
-                </SelectContent>
-              </Select>
-
-              {/* Period Filter */}
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button variant="outline" size="sm" className="h-9 w-full sm:w-[160px] justify-between text-sm font-normal">
-                    <span className="flex items-center gap-1.5 truncate">
-                      <span className="text-muted-foreground">Period:</span>
-                      <span className="font-medium text-foreground">{getPeriodLabel(periodPreset)}</span>
-                    </span>
-                    <ChevronDown className="h-4 w-4 opacity-50" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-[180px] p-1 z-50 bg-popover" align="start">
-                  <div className="space-y-0.5 overflow-y-auto max-h-[320px] scrollbar-thin">
-                    <div className="px-2 py-1 text-[9px] font-bold text-muted-foreground uppercase tracking-wider opacity-60">Quick Range</div>
-                    {[
-                      { value: "all", label: "All time" },
-                      { value: "last90days", label: "Last 90 days" },
-                      { value: "today", label: "Today" },
-                      { value: "yesterday", label: "Yesterday" },
-                      { value: "thisweek", label: "This week" },
-                      { value: "lastweek", label: "Last week" },
-                      { value: "thisyear", label: "This year" },
-                      { value: "lastyear", label: "Last year" },
-                      { value: "custom", label: "Custom Range" },
-                    ].map((option) => (
-                      <button
-                        key={option.value}
-                        type="button"
-                        onClick={() => {
-                          setPeriodPreset(option.value as PeriodPreset);
-                          setCurrentPage(1);
-                        }}
-                        className={cn(
-                          "w-full text-left px-2 py-1.5 text-sm rounded-sm hover:bg-accent transition-colors flex items-center justify-between",
-                          periodPreset === option.value && "bg-accent"
-                        )}
-                      >
-                        {option.label}
-                        {periodPreset === option.value && (
-                          <CheckCircle2 className="h-4 w-4 text-primary" />
-                        )}
-                      </button>
-                    ))}
-
-                    <div className="mt-2 pt-1 border-t border-border px-2 py-1 text-[9px] font-bold text-muted-foreground uppercase tracking-wider opacity-60">Monthly</div>
-                    {monthOptions.map((option) => (
-                      <button
-                        key={option.value}
-                        type="button"
-                        onClick={() => {
-                          setPeriodPreset(option.value as PeriodPreset);
-                          setCurrentPage(1);
-                        }}
-                        className={cn(
-                          "w-full text-left px-2 py-1.5 text-sm rounded-sm hover:bg-accent transition-colors flex items-center justify-between",
-                          periodPreset === option.value && "bg-accent text-primary font-medium"
-                        )}
-                      >
-                        {option.label}
-                        {periodPreset === option.value && (
-                          <CheckCircle2 className="h-4 w-4 text-primary" />
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                </PopoverContent>
-              </Popover>
-            </div>
-
-            {/* Right: Action Buttons */}
-            <div className="flex items-center gap-2 ml-auto">
-              {/* Extension Status Badge - Inline */}
-              {!extensionStatus.isInstalled && (
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <div className="flex items-center justify-center w-9 h-9 rounded-md bg-destructive/10 border border-destructive/20 cursor-help">
-                        <PlugZap className="h-4 w-4 text-destructive" />
-                      </div>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p className="text-sm">Extension Not Connected</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
+      <section aria-label="Orders">
+        <div className="px-4 pb-2.5 pt-2">
+          <div className="flex h-10 items-center gap-1 rounded-full border border-border bg-card pl-1.5 pr-1.5 focus-within:border-foreground/40">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button type="button" aria-label="Filter by status" className="flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium hover:bg-muted">
+                  {tabs.find((t) => t.value === statusFilter)?.label ?? "All"}
+                  <ChevronsUpDown className="h-3.5 w-3.5 text-foreground/60" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-48 rounded-lg">
+                <DropdownMenuRadioGroup value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setCurrentPage(1); }}>
+                  {tabs.map((tab) => (
+                    <DropdownMenuRadioItem key={tab.value} value={tab.value} className="text-[13px] focus:bg-muted focus:text-foreground">
+                      {tab.label}
+                      {!searchQuery && tab.count !== null && <span className="ml-auto tabular-nums text-foreground/55">{tab.count.toLocaleString("en-US")}</span>}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-foreground/45" />
+              <input
+                id="orders-search"
+                type="search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search by eBay order ID or buyer"
+                aria-label="Search orders by eBay order ID or buyer"
+                className="h-9 w-full bg-transparent pl-8 outline-none pr-8 text-base placeholder:text-foreground/50 sm:text-[13px] [&::-webkit-search-cancel-button]:hidden"
+              />
+              {searchInput && (
+                <button type="button" aria-label="Clear search" onClick={() => setSearchInput("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground/50 hover:text-foreground">
+                  <X className="h-4 w-4" />
+                </button>
               )}
-
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <div className="relative">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-9 w-9 p-0"
-                        onClick={triggerExtensionSync}
-                      >
-                        <ExternalLink className="h-4 w-4" />
-                      </Button>
-                      {syncStatus.lastSync && (
-                        <div className="absolute -top-1 -right-1 flex items-center justify-center">
-                          <div className="relative">
-                            <div className="absolute inset-0 bg-primary/20 blur-sm rounded-full" />
-                            <Badge
-                              variant="default"
-                              className="relative h-5 px-1.5 text-[10px] font-medium bg-primary border-background border-2 shadow-sm"
-                            >
-                              {formatDistanceToNow(syncStatus.lastSync, { addSuffix: false }).replace(' minutes', 'm').replace(' minute', 'm').replace(' hours', 'h').replace(' hour', 'h').replace(' days', 'd').replace(' day', 'd')}
-                            </Badge>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <div className="text-sm">
-                      <p className="font-medium">Sync Now</p>
-                      {syncStatus.lastSync && (
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          Last sync: {formatDistanceToNow(syncStatus.lastSync, { addSuffix: true })}
-                        </p>
-                      )}
-                    </div>
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button variant="outline" size="sm" className="h-9 w-9 p-0" onClick={exportToCSV}>
-                      <Download className="h-4 w-4" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <p className="text-sm">Export to CSV</p>
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-9 w-9 p-0"
-                      onClick={() => fetchOrders(false)}
-                      disabled={isLoading}
-                    >
-                      <RefreshCw className={cn("h-4 w-4", isLoading && "animate-spin")} />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <p className="text-sm">Refresh Orders</p>
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
             </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 shrink-0 rounded-full text-foreground/60 hover:bg-muted hover:text-foreground"
+              aria-pressed={hideBuyers}
+              aria-label={hideBuyers ? "Show buyer details" : "Hide buyer details"}
+              title={hideBuyers ? "Show buyer details" : "Hide buyer details"}
+              onClick={() => {
+                localStorage.setItem(HIDE_BUYERS_KEY, hideBuyers ? "0" : "1");
+                setHideBuyers(!hideBuyers);
+              }}
+            >
+              {hideBuyers ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </Button>
+            <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0 rounded-full text-foreground/60 hover:bg-muted hover:text-foreground" aria-label="Refresh" title="Refresh" onClick={refresh} disabled={isLoading}>
+              <RefreshCw className={cn("h-4 w-4", isLoading && "animate-spin")} />
+            </Button>
           </div>
+        </div>
 
-          {/* Status Tabs - Now directly below controls */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 mt-4 scrollbar-thin">
-            {[
-              { value: "all", label: "All", count: statusTabCounts.all },
-              { value: "pending", label: "Pending", count: statusTabCounts.pending },
-              { value: "processing", label: "Processing", count: statusTabCounts.processing },
-              { value: "shipped", label: "Shipped", count: statusTabCounts.shipped },
-              { value: "completed", label: "Completed", count: statusTabCounts.completed },
-              { value: "cancelled", label: "Cancelled", count: statusTabCounts.cancelled },
-              { value: "refunded", label: "Refunded", count: statusTabCounts.refunded },
-            ].map((tab) => (
-              <button
-                key={tab.value}
-                type="button"
-                onClick={() => {
-                  setStatusFilter(tab.value);
+        <OrdersTable
+          orders={visibleOrders}
+          isLoading={isLoading}
+          error={loadError}
+          isFiltered={periodPreset !== "all" || statusFilter !== "all" || searchQuery !== ""}
+          selectedIds={selectedOrderIds}
+          newIds={newOrderIds}
+          updatedIds={updatedOrderIds}
+          syncingIds={processingOrderIds}
+          allSelected={isAllVisibleSelected}
+          someSelected={isSomeVisibleSelected}
+          onToggleAll={toggleSelectAllVisible}
+          onToggle={toggleSelectOne}
+          onOpen={(order) => {
+            setSelectedOrder(orders.find((o) => o.id === order.id) ?? null);
+            setDetailsOpen(true);
+          }}
+          onSyncEarnings={handleOrderProcessing}
+          onDelete={(id) => openDeleteConfirm([id])}
+          onRetry={refresh}
+          onClearFilters={() => {
+            setSearchInput("");
+            setSearchQuery("");
+            setStatusFilter("all");
+            setPeriodPreset("all");
+            setCurrentPage(1);
+          }}
+        />
+
+        {totalOrders > 0 && (
+          <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-2.5 text-[13px] sm:px-6 text-foreground/60">
+            <label className="hidden items-center gap-2 sm:flex">
+              Rows
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
                   setCurrentPage(1);
                 }}
-                className={cn(
-                  "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap transition-colors",
-                  statusFilter === tab.value
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                )}
+                className="h-8 rounded-md border border-border bg-card px-1.5 text-foreground"
               >
-                {tab.label}
-                <span className={cn(
-                  "text-xs px-1.5 py-0.5 rounded-full",
-                  statusFilter === tab.value ? "bg-primary-foreground/20" : "bg-muted"
-                )}>
-                  {tab.count}
-                </span>
-              </button>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className="overflow-hidden border-border shadow-sm">
-        <CardContent className="p-0">
-          {isLoading ? (
-            <div className="flex items-center justify-center py-20">
-              <RefreshCw className="h-8 w-8 animate-spin text-muted-foreground" />
+                {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
+            <span className="tabular-nums">
+              {firstShown.toLocaleString("en-US")}–{lastShown.toLocaleString("en-US")} of {shownTotal.toLocaleString("en-US")}
+            </span>
+            <div className="flex gap-1">
+              <Button variant="outline" size="icon" className="h-8 w-8 rounded-md hover:bg-muted hover:text-foreground" aria-label="Previous page" disabled={currentPage <= 1 || isLoading} onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}>
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <Button variant="outline" size="icon" className="h-8 w-8 rounded-md hover:bg-muted hover:text-foreground" aria-label="Next page" disabled={currentPage >= totalPages || isLoading} onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}>
+                <ChevronRight className="h-4 w-4" />
+              </Button>
             </div>
-          ) : (
-            <div className="overflow-x-auto scrollbar-thin">
-              <div className="overflow-x-auto">
-                <Table className="min-w-[900px]">
-                  {/* Columns always render (even when there are 0 rows) */}
-                  <TableHeader className="sticky top-0 z-20 bg-muted/80 backdrop-blur supports-[backdrop-filter]:bg-muted/70">
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="w-[44px] h-10 px-3 text-xs">
-                      <Checkbox
-                        checked={isAllVisibleSelected ? true : isSomeVisibleSelected ? "indeterminate" : false}
-                        onCheckedChange={(v) => toggleSelectAllVisible(Boolean(v))}
-                        aria-label="Select all orders on this page"
-                      />
-                    </TableHead>
-                    <TableHead className="min-w-[100px] h-10 px-3 text-xs">Sale No</TableHead>
-                    <TableHead className="min-w-[140px] h-10 px-3 text-xs">Order Number</TableHead>
-                    <TableHead className="w-[120px] h-10 px-3 text-xs">Date Paid</TableHead>
-                    <TableHead className="w-[120px] h-10 px-3 text-xs">Ship By Date</TableHead>
-                    <TableHead className="min-w-[180px] h-10 px-3 text-xs">Buyer</TableHead>
-                    <TableHead className="w-[90px] h-10 px-3 text-xs">Quantity</TableHead>
-                    <TableHead className="min-w-[140px] h-10 px-3 text-xs">SKU</TableHead>
-                    <TableHead className="min-w-[220px] h-10 px-3 text-xs">Shipping</TableHead>
-                    <TableHead className="w-[120px] h-10 px-3 text-xs">Revenue</TableHead>
-                    <TableHead className="w-[110px] h-10 px-3 text-xs" title="Net earnings after eBay fees — synced per order by the extension">Net Earnings ↗</TableHead>
-                    <TableHead className="w-[140px] h-10 px-3 text-xs">Order Status</TableHead>
-                    <TableHead className="w-[60px] h-10 px-3 text-xs text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-
-                <TableBody>
-                  {filteredOrders.length === 0 ? (
-                    <TableRow>
-                      <TableCell className="py-10" colSpan={10}>
-                        <div className="flex flex-col items-center justify-center text-center">
-                          <ShoppingBag className="h-10 w-10 text-muted-foreground mb-3" />
-                          <div className="text-sm font-medium text-foreground">No eBay orders found</div>
-                          <div className="text-sm text-muted-foreground mt-1">
-                            {orders.length === 0
-                              ? 'Sync your eBay orders using the browser extension'
-                              : 'No orders match your current filters'}
-                          </div>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    filteredOrders.map((order) => {
-                      const transaction = typeof order.total_amount === "number" ? order.total_amount : null;
-                      const shipping = typeof order.shipping_cost === "number" ? order.shipping_cost : null;
-
-
-                      return (
-                        <TableRow
-                          key={order.id}
-                          className={cn(
-                            "align-top border-b cursor-pointer transition-all duration-500",
-                            newOrderIds.has(order.id) && "bg-primary/5",
-                            updatedOrderIds.has(order.id) && "bg-green-500/5 ring-1 ring-inset ring-green-500/20 shadow-sm z-10",
-                          )}
-                          onClick={() => {
-                            setSelectedOrder(order);
-                            setDetailsOpen(true);
-                          }}
-                        >
-                          <TableCell
-                            className="px-3 py-3"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <Checkbox
-                              checked={selectedOrderIds.has(order.id)}
-                              onCheckedChange={(v) => toggleSelectOne(order.id, Boolean(v))}
-                              aria-label={`Select order ${order.ebay_order_id}`}
-                            />
-                          </TableCell>
-                          {/* Sale No */}
-                          <TableCell className="px-3 py-3 font-mono text-sm">
-                            <div className="flex flex-col items-start gap-1">
-                              {order.order_date && new Date(order.order_date).toDateString() === latestDate && (
-                                <Badge
-                                  variant="outline"
-                                  className="bg-green-500/10 text-green-600 border-green-500/20 text-[10px] h-4 px-1 whitespace-nowrap font-bold"
-                                >
-                                  New Order
-                                </Badge>
-                              )}
-                              <span>{order.sales_record_number || '—'}</span>
-                            </div>
-                          </TableCell>
-
-                          {/* Order Number */}
-                          <TableCell className="px-3 py-3 font-mono text-sm max-w-[140px] truncate" onClick={(e) => e.stopPropagation()}>
-                            <a
-                              href={`https://www.ebay.com/mesh/ord/details?mode=SH&srn=${order.sales_record_number || ""}&orderid=${order.ebay_order_id}&source=Orders&ru=https%3A%2F%2Fwww.ebay.com%2Fsh%2Ford`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-primary hover:underline inline-flex items-center gap-1"
-                            >
-                              {order.ebay_order_id || '—'}
-                              <ExternalLink className="h-3 w-3" />
-                            </a>
-                          </TableCell>
-
-                          {/* Date Paid */}
-                          <TableCell className="px-3 py-3 text-sm">
-                            {order.date_paid ? format(new Date(order.date_paid), 'MMM dd, yyyy') : '—'}
-                          </TableCell>
-
-                          {/* Ship By Date */}
-                          <TableCell className="px-3 py-3 text-sm">
-                            {order.ship_by_date ? format(new Date(order.ship_by_date), 'MMM dd, yyyy') : '—'}
-                          </TableCell>
-
-                          {/* Buyer */}
-                          <TableCell className="px-3 py-3">
-                            <div className="text-sm truncate max-w-[160px]">
-                              {order.buyer_name || '—'}
-                            </div>
-                          </TableCell>
-
-                          {/* Quantity */}
-                          <TableCell className="px-3 py-3 text-sm">{order.quantity ?? 1}</TableCell>
-
-                          {/* SKU */}
-                          <TableCell className="px-3 py-3 text-sm">{order.custom_label || order.item_number || '—'}</TableCell>
-
-                          {/* Shipping (Ship To) */}
-                          <TableCell className="px-3 py-3 text-sm">
-                            {(() => {
-                              const ship = (order.shipping_address || {}) as any;
-                              const name = typeof ship?.name === "string" ? ship.name : "";
-                              const address1 = typeof ship?.address1 === "string" ? ship.address1 : "";
-                              const address2 = typeof ship?.address2 === "string" ? ship.address2 : "";
-                              const state = typeof ship?.state === "string" ? ship.state : "";
-                              const zip = typeof ship?.postal_code === "string" ? ship.postal_code : "";
-                              const country = typeof ship?.country === "string" ? ship.country : "";
-                              const phone = typeof ship?.phone === "string" ? ship.phone : "";
-                              const hasAny = Boolean(name || address1 || address2 || state || zip || country || phone);
-
-                              if (!hasAny) return <span className="text-muted-foreground">—</span>;
-
-                              const line1 = name || "Ship To";
-                              const line2 = [address1, address2].filter(Boolean).join(" ");
-                              const line3 = [state, zip, country].filter(Boolean).join(" ");
-                              const tooltipLines = [
-                                name ? `Ship To Name: ${name}` : null,
-                                address1 ? `Ship To Address 1: ${address1}` : null,
-                                address2 ? `Ship To Address 2: ${address2}` : null,
-                                state ? `Ship To State: ${state}` : null,
-                                zip ? `Ship To Zip: ${zip}` : null,
-                                country ? `Ship To Country: ${country}` : null,
-                                phone ? `Ship To Phone: ${phone}` : null,
-                                `Quantity: ${order.quantity ?? 1}`,
-                              ].filter(Boolean) as string[];
-
-                              return (
-                                <TooltipProvider>
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <button
-                                        type="button"
-                                        className="text-left w-full rounded-md px-2 py-1 -mx-2 -my-1 hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-ring"
-                                      >
-                                        <div className="font-medium truncate max-w-[210px]">{line1}</div>
-                                        {line2 ? (
-                                          <div className="text-xs text-muted-foreground truncate max-w-[210px]">{line2}</div>
-                                        ) : null}
-                                        {line3 ? (
-                                          <div className="text-xs text-muted-foreground truncate max-w-[210px]">{line3}</div>
-                                        ) : null}
-                                      </button>
-                                    </TooltipTrigger>
-                                    <TooltipContent side="bottom" className="max-w-sm">
-                                      <div className="space-y-1">
-                                        {tooltipLines.map((t) => (
-                                          <div key={t} className="text-xs">
-                                            {t}
-                                          </div>
-                                        ))}
-                                      </div>
-                                    </TooltipContent>
-                                  </Tooltip>
-                                </TooltipProvider>
-                              );
-                            })()}
-                          </TableCell>
-
-                          {/* Revenue */}
-                          <TableCell className="px-3 py-3 text-sm font-medium">
-                            {transaction !== null ? (
-                              transaction === 0 ? (
-                                <span className="text-red-500 line-through">$0.00</span>
-                              ) : (
-                                `$${transaction.toFixed(2)}`
-                              )
-                            ) : '—'}
-                          </TableCell>
-
-                          {/* Net Profit */}
-                          <TableCell className="px-3 py-3 text-sm">
-                            {order.add_fee !== null ? (
-                              <div className="flex items-center gap-1.5">
-                                <span className="bg-green-500/10 text-green-600 px-2 py-0.5 rounded-full font-bold shadow-sm border border-green-500/20">
-                                  ${order.add_fee.toFixed(2)}
-                                </span>
-                              </div>
-                            ) : (
-                              <div className="flex items-center">
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-6 w-6 text-muted-foreground hover:text-amber-500 hover:bg-amber-500/10 transition-colors"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleOrderProcessing(order);
-                                  }}
-                                  title="Check Net Profit (Sync Order)"
-                                >
-                                  <Zap className="h-4 w-4 fill-current" />
-                                </Button>
-                              </div>
-                            )}
-                          </TableCell>
-
-
-
-                          {/* Order Status */}
-                          <TableCell className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
-                            {getStatusBadge(order)}
-                          </TableCell>
-
-                          <TableCell className="px-3 py-3 text-right">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openDeleteConfirm([order.id]);
-                              }}
-                              aria-label={`Delete order ${order.ebay_order_id}`}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>
-              </div>
-
-              {/* Pagination */}
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-border p-3">
-                <div className="text-sm text-muted-foreground">
-                  Page <span className="font-medium text-foreground">{currentPage}</span> of{" "}
-                  <span className="font-medium text-foreground">{totalPages}</span> • Total{" "}
-                  <span className="font-medium text-foreground">{totalOrders.toLocaleString()}</span>
-                </div>
-
-                <Pagination>
-                  <PaginationContent className="justify-end">
-                    <PaginationItem>
-                      <PaginationPrevious
-                        onClick={(e) => {
-                          e.preventDefault();
-                          setCurrentPage((p) => Math.max(1, p - 1));
-                        }}
-                        className={cn(currentPage <= 1 && "pointer-events-none opacity-50")}
-                      />
-                    </PaginationItem>
-                    <PaginationItem>
-                      <PaginationNext
-                        onClick={(e) => {
-                          e.preventDefault();
-                          setCurrentPage((p) => Math.min(totalPages, p + 1));
-                        }}
-                        className={cn(currentPage >= totalPages && "pointer-events-none opacity-50")}
-                      />
-                    </PaginationItem>
-                  </PaginationContent>
-                </Pagination>
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Bulk Action Bar */}
-      {
-        selectedOrderIds.size > 0 && (
-          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50">
-            <Card className="glass-card border-primary/30 shadow-xl">
-              <CardContent className="py-3 px-4 flex items-center gap-3">
-                <div className="text-sm">
-                  <span className="font-medium">{selectedOrderIds.size}</span> selected
-                </div>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => openDeleteConfirm(Array.from(selectedOrderIds))}
-                >
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Delete selected
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => setSelectedOrderIds(new Set())}>
-                  Clear
-                </Button>
-              </CardContent>
-            </Card>
           </div>
-        )
-      }
+        )}
+      </section>
+
+      {selectedOrderIds.size > 0 && (
+        <div className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-lg bg-foreground p-1.5 pl-4 text-[13px] text-background shadow-lg">
+          <span className="mr-2 font-medium tabular-nums">{selectedOrderIds.size} selected</span>
+          <button type="button" className="rounded-md px-3 py-1.5 font-medium hover:bg-background/15" onClick={() => openDeleteConfirm(Array.from(selectedOrderIds))}>Delete</button>
+          <button type="button" className="rounded-md px-3 py-1.5 hover:bg-background/15" onClick={() => setSelectedOrderIds(new Set())}>Clear</button>
+        </div>
+      )}
 
       {/* Delete confirmation */}
       <AlertDialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
@@ -1463,7 +865,7 @@ export default function EbayOrders() {
           setDetailsOpen(open);
           if (!open) setSelectedOrder(null);
         }}
-        order={selectedOrder}
+        order={drawerOrder}
       />
     </div>
   );

@@ -20,6 +20,8 @@ export type EbayOrderLike = {
   date_paid: string | null;
   shipping_cost: number | null;
   add_fee?: number | null;
+  shipped_at?: string | null;
+  tracking_number?: string | null;
 
 };
 

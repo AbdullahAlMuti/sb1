@@ -9,7 +9,7 @@ export function TimelineSection(props: { order: EbayOrderLike }) {
   const o = props.order;
   return (
     <SectionShell title="Timeline">
-      <div className="rounded-md border border-border bg-muted/30 p-1.5">
+      <div className="">
         <KeyValueGrid
           items={[
             { label: "Order date", value: formatDate(o.order_date) },

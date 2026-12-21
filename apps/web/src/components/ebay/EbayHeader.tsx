@@ -1,14 +1,34 @@
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Bell, Command, Moon, Search, Sun, Zap, RefreshCw } from 'lucide-react';
 import { Button } from '@repo/ui/components/ui/button';
 import { useSubscription } from '@repo/auth/hooks/useSubscription';
 import { useTheme } from '@repo/ui/theme/useTheme';
 import { useAuth } from '@repo/auth/hooks/useAuth';
+import { useAlerts } from '@repo/api-client/hooks/useAlerts';
 import { useEbayConnection } from '../../hooks/useEbayConnection';
 
 export function EbayHeader() {
   const { user, profile } = useAuth();
   const { usage, subscribed, planName } = useSubscription();
   const { theme, toggleTheme } = useTheme();
+  const { unreadCount } = useAlerts();
+  const navigate = useNavigate();
+  // The orders page has its own search bar.
+  const onOrdersPage = useLocation().pathname.replace(/\/$/, '') === '/dashboard/ebay/orders';
+  const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        (searchRef.current ?? document.getElementById('orders-search'))?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const { ebayConnected, lastSyncTime, isSyncing, syncNow } = useEbayConnection();
   const creditsRemaining = subscribed ? (usage?.credits_remaining ?? 0) : 0;
 
@@ -30,21 +50,35 @@ export function EbayHeader() {
   const lastSyncText = getLastSyncText();
 
   return (
-    <div className="flex items-center justify-between w-full">
+    <div className="flex min-w-0 items-center justify-between w-full">
       {/* Search Input Box */}
-      <div className="flex-1 max-w-sm">
-        <div className="relative">
+      <div className="min-w-0 flex-1 max-w-sm">
+        {!onOrdersPage && <form
+          role="search"
+          className="relative"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = query.trim();
+            if (!q) return;
+            navigate(`/dashboard/ebay/orders`, { state: { search: q } });
+            setQuery('');
+          }}
+        >
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <input
+            ref={searchRef}
             type="text"
-            placeholder="Search SKU, listing title, order ID, buyer, item ID..."
-            className="w-full h-9 pl-9 pr-14 rounded-xl bg-card border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-xs"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search orders by eBay order ID or buyer"
+            placeholder="Search by eBay order ID or buyer"
+            className="w-full h-9 pl-9 pr-3 sm:pr-14 rounded-xl bg-card border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-xs"
           />
-          <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-0.5 px-1 py-0.5 rounded bg-muted text-[9px] text-muted-foreground font-semibold border border-border/50">
+          <div className="absolute right-3 top-1/2 -translate-y-1/2 hidden sm:flex items-center gap-0.5 px-1 py-0.5 rounded bg-muted text-[9px] text-muted-foreground font-semibold border border-border/50">
             <Command size={10} />
             <span>K</span>
           </div>
-        </div>
+        </form>}
       </div>
 
       {/* Center Connected Status Info */}
@@ -63,27 +97,28 @@ export function EbayHeader() {
       )}
 
       {/* Right Action Controls */}
-      <div className="flex items-center gap-2.5 ml-4">
+      <div className="flex shrink-0 items-center gap-1.5 ml-2 sm:gap-2.5 sm:ml-4">
         
         {/* Sync Now Button */}
         <Button 
           size="sm" 
           onClick={syncNow}
           disabled={isSyncing}
-          className="h-9 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs border-0 disabled:opacity-75"
+          aria-label={isSyncing ? "Syncing" : "Sync now"}
+          className="h-9 px-3 sm:px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs border-0 disabled:opacity-75"
         >
           <RefreshCw size={13} className={isSyncing ? "animate-spin" : ""} />
-          <span>{isSyncing ? "Syncing..." : "Sync Now"}</span>
+          <span className="hidden sm:inline">{isSyncing ? "Syncing..." : "Sync Now"}</span>
         </Button>
 
         {/* Credits Counter Button */}
         <Button 
           variant="outline" 
           size="sm" 
-          className="h-9 px-4 rounded-xl border border-border bg-card hover:bg-muted/30 text-xs font-bold flex items-center gap-1.5 text-foreground shadow-xs"
+          className="hidden h-9 px-4 rounded-xl border border-border bg-card hover:bg-muted/30 text-xs font-bold md:flex items-center gap-1.5 text-foreground shadow-xs"
         >
           <Zap size={13} className="text-blue-500 fill-blue-500" />
-          <span>{creditsRemaining.toLocaleString() || '10,240'} Credits</span>
+          <span>{creditsRemaining.toLocaleString()} Credits</span>
         </Button>
 
         {/* Theme toggle */}
@@ -100,12 +135,16 @@ export function EbayHeader() {
         <Button 
           variant="ghost" 
           size="icon" 
+          onClick={() => navigate('/dashboard/alerts')}
+          aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
           className="relative h-9 w-9 rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground border border-border bg-card"
         >
           <Bell className="h-4 w-4" />
-          <span className="absolute top-1.5 right-1.5 h-3.5 w-3.5 rounded-full bg-red-500 text-[9px] font-extrabold text-white flex items-center justify-center border border-card">
-            5
-          </span>
+          {unreadCount > 0 && (
+            <span className="absolute top-1 right-1 h-3.5 min-w-3.5 px-0.5 rounded-full bg-red-500 text-[9px] font-extrabold text-white flex items-center justify-center border border-card">
+              {unreadCount > 9 ? '9+' : unreadCount}
+            </span>
+          )}
         </Button>
 
       </div>
