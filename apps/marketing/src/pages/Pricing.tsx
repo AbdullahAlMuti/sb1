@@ -9,6 +9,7 @@ import { siteConfig } from "@/config/siteConfig";
 import { track } from "@/lib/analytics";
 import { useSeo, SITE_URL } from "@/lib/useSeo";
 import "./selling.css";
+import "./platform-layout.css";
 
 export default function Pricing() {
   const [params] = useSearchParams();
@@ -26,14 +27,19 @@ export default function Pricing() {
     <div className="ss-site" data-platform={platform}>
       <Navbar />
       <main className="ss-pricing">
+        <h1>
+          {platform === "ebay"
+            ? "Choose your eBay plan"
+            : platforms[platform].name + " · Coming soon"}
+        </h1>
+        <p className="ss-lead">
+          {platform === "ebay"
+            ? "Try SellerSuit for $1 for seven days, or choose a subscription. All prices are in USD."
+            : "Choose a platform to compare availability and request access."}
+        </p>
         <PlatformSelector active={platform} pricing />
         {platform === "ebay" ? (
           <>
-            <h1>Choose an eBay plan</h1>
-            <p className="ss-lead">
-              Try SellerSuit for $1 for seven days, or choose a subscription.
-              All prices are in USD.
-            </p>
             <div
               className="ss-interval"
               role="group"
@@ -51,6 +57,7 @@ export default function Pricing() {
                   }}
                 >
                   {name}
+                  {i === 1 && <span className="ss-save">Save 20%</span>}
                 </button>
               ))}
             </div>
@@ -65,7 +72,7 @@ export default function Pricing() {
                 const annual = yearly && !tier.oneTime;
                 const amount = annual ? tier.priceYearly : tier.priceMonthly;
                 return (
-                  <article key={tier.slug}>
+                  <article key={tier.slug} data-tier={tier.slug}>
                     <h2>{tier.name}</h2>
                     <div>
                       <strong>
@@ -89,6 +96,12 @@ export default function Pricing() {
                           ? "Billed annually"
                           : "Billed monthly"}
                     </p>
+                    {annual && (
+                      <p className="ss-annual">
+                        Save ${(tier.priceMonthly * 12 - amount).toFixed(2)} per
+                        year
+                      </p>
+                    )}
                     <ul>
                       {tier.features.map((f) => (
                         <li key={f}>
@@ -128,10 +141,33 @@ export default function Pricing() {
             <Link className="ss-text" to="/contact">
               Questions about plans? Contact us →
             </Link>
+            <div className="ss-faq mx-auto mt-14">
+              <h2>Billing questions</h2>
+              <details>
+                <summary>Does the trial renew automatically?</summary>
+                <p>
+                  No. The $1 trial is a one-time purchase. Select a subscription
+                  to continue after seven days.
+                </p>
+              </details>
+              <details>
+                <summary>How do annual savings work?</summary>
+                <p>
+                  Annual billing costs 20% less than twelve monthly payments.
+                  Select Yearly after signup to confirm your plan and total.
+                </p>
+              </details>
+              <details>
+                <summary>Can I use the same plan for both stores?</summary>
+                <p>
+                  Current plans cover eBay. The combined workspace is still in
+                  development.
+                </p>
+              </details>
+            </div>
           </>
         ) : (
           <>
-            <h1>{platforms[platform].name} · Coming soon</h1>
             <p className="ss-lead">
               Pricing and checkout are not available yet. Request a launch
               update by email.

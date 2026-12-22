@@ -1,108 +1,256 @@
-import { useEffect, useState } from "react";
-import { Menu, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowRight,
+  ChevronDown,
+  Menu,
+  X,
+  UserRound,
+  ArrowUpRight,
+  Sparkles,
+} from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { track } from "@/lib/analytics";
+import "./navigation.css";
 
-const links = [
-  ["eBay", "/ebay"],
-  ["Shopify", "/shopify"],
-  ["Both platforms", "/bundle"],
-  ["Pricing", "/pricing"],
-  ["Resources", "/documentation"],
-];
+const menus = {
+  Products: [
+    [
+      "eBay seller tools",
+      ["Explore eBay", "/ebay"],
+      ["Product research demo", "/research"],
+      ["Competitor comparison", "/research?view=sellers"],
+      ["Listing builder", "/ebay#listings"],
+      ["Product sourcing", "/ebay#sourcing"],
+      ["Price & profit", "/ebay#margins"],
+      ["Order tracking", "/ebay#orders"],
+      ["Chrome extension", "/ebay#extension"],
+    ],
+    [
+      "Shopify preview",
+      ["Explore Shopify", "/shopify"],
+      ["Store comparison demo", "/research?view=stores"],
+      ["Product explorer", "/shopify#research"],
+      ["Store research", "/shopify#stores"],
+      ["Product shortlist", "/shopify#saved"],
+    ],
+    [
+      "Both platforms",
+      ["Bundle preview", "/bundle"],
+      ["Switch workspaces", "/bundle#workspaces"],
+      ["Compare availability", "/pricing?platform=both"],
+    ],
+  ],
+  Solutions: [
+    [
+      "Start selling",
+      ["From Amazon to eBay", "/ebay#sourcing"],
+      ["From Walmart to eBay", "/ebay#extension"],
+      ["Create your first listing", "/how-it-works"],
+    ],
+    [
+      "Manage a store",
+      ["Compare suppliers", "/research?view=sourcing"],
+      ["Bulk listing", "/ebay#bulk"],
+      ["Sales dashboard", "/ebay#dashboard"],
+      ["Estimate your margins", "/calculator"],
+    ],
+    [
+      "Plan your next store",
+      ["Shopify launch preview", "/shopify"],
+      ["Sell on both platforms", "/bundle"],
+      ["Automation services", "/automation-services"],
+    ],
+  ],
+  Resources: [
+    [
+      "Learn",
+      ["Seller guides", "/blog"],
+      ["Product walkthrough", "/how-it-works"],
+      ["Documentation", "/documentation"],
+      ["FAQs", "/faq"],
+    ],
+    [
+      "Free tools",
+      ["Market insights demo", "/research?view=market"],
+      ["Title checker", "/tools#title"],
+      ["Keyword organizer", "/tools#keywords"],
+      ["eBay fee calculator", "/resources/ebay-fees-calculator"],
+      ["Profit calculator", "/calculator"],
+    ],
+    [
+      "SellerSuit",
+      ["About us", "/about"],
+      ["Meet the team", "/team"],
+      ["Services", "/services"],
+      ["Contact support", "/contact"],
+    ],
+  ],
+} satisfies Record<string, [string, ...[string, string][]][]>;
+type Group = keyof typeof menus;
 export default function Navbar() {
-  const { pathname: route, search, hash } = useLocation();
-  const pathname = route.replace(/\/$/, "") || "/";
-  const [open, setOpen] = useState(false);
+  const { pathname, search, hash } = useLocation();
+  const route = pathname.replace(/\/$/, "");
+  const pricing = route === "/pricing";
+  const mode = pricing
+    ? new URLSearchParams(search).get("platform")
+    : route === "/shopify"
+      ? "shopify"
+      : route === "/bundle"
+        ? "both"
+        : "ebay";
+  const preview = mode === "shopify" || mode === "both";
+  const plans = preview ? "/pricing?platform=" + mode : "/pricing";
+  const [mobile, setMobile] = useState(false);
+  const [group, setGroup] = useState<Group | null>(null);
+  const head = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  function close() {
+    setMobile(false);
+    setGroup(null);
+  }
   useEffect(() => {
-    setOpen(false);
+    close();
+    if (hash && route === "/tools")
+      document.getElementById(hash.slice(1))?.scrollIntoView();
     if (!hash) window.scrollTo({ top: 0, behavior: "instant" });
-  }, [pathname, search, hash]);
-  const upcoming = pathname === "/shopify" || pathname === "/bundle";
-  const pricing = pathname === "/pricing";
-  const target = upcoming
-    ? "/pricing?platform=" + (pathname === "/shopify" ? "shopify" : "both")
-    : pricing
-      ? "/contact"
-      : "/pricing";
+  }, [route, search, hash]);
+  useEffect(() => {
+    function outside(e: Event) {
+      if (!head.current?.contains(e.target as Node)) close();
+    }
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  }, []);
+  const banner = preview
+    ? "Preview access · No payment required"
+    : "Try SellerSuit for eBay · 7 days for $1";
   return (
-    <header
-      className="sticky top-0 z-50 border-b border-slate-200 bg-white text-[#101b32]"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") setOpen(false);
-      }}
-    >
-      <div className="mx-auto flex h-16 max-w-[1190px] items-center justify-between gap-2 px-4 sm:h-[76px] sm:px-6">
+    <>
+      <div className="ss-promo">
+        <span>{banner}</span>
         <Link
-          to="/"
-          aria-label="SellerSuit home"
-          className="flex items-center gap-2 text-xl font-bold tracking-[-.055em] sm:text-2xl"
-          onClick={() => setOpen(false)}
-        >
-          <img
-            width="32"
-            height="32"
-            className="h-7 w-7 sm:h-8 sm:w-8"
-            src="/logo.png"
-            alt=""
-          />
-          SellerSuit
-        </Link>
-        <nav
-          aria-label="Main"
-          id="main-nav"
-          className={
-            (open ? "flex" : "hidden") +
-            " absolute inset-x-0 top-full flex-col gap-1 border-b bg-white p-4 shadow-lg lg:static lg:flex lg:flex-row lg:gap-4 lg:border-0 lg:p-0 lg:shadow-none"
+          to={
+            preview ? (mode === "shopify" ? "/shopify" : "/bundle") : "/pricing"
           }
         >
-          {links.map(([label, path]) => (
-            <Link
-              key={path}
-              to={path === "/pricing" && upcoming ? target : path}
-              aria-current={pathname === path ? "page" : undefined}
-              className="rounded-lg px-3 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 aria-[current=page]:text-blue-700"
-              onClick={() => {
-                setOpen(false);
-                track("nav_selected", { path });
-              }}
-            >
-              {label}
-            </Link>
-          ))}
-          <Link
-            className="px-3 py-3 text-sm font-semibold sm:hidden"
-            to="/auth"
-          >
-            Log in
+          {preview ? "Explore" : "See plans"} <ArrowRight size={15} />
+        </Link>
+      </div>
+      <header
+        className="ss-nav"
+        ref={head}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            if (group) {
+              head.current
+                ?.querySelector<HTMLButtonElement>("#open-" + group)
+                ?.focus();
+              setGroup(null);
+            } else {
+              close();
+              toggle.current?.focus();
+            }
+          }
+        }}
+      >
+        <div className="ss-nav-inner">
+          <Link to="/" className="ss-wordmark" onClick={close}>
+            <img width="34" height="34" src="/logo.png" alt="" />
+            SellerSuit
           </Link>
-        </nav>
-        <div className="flex items-center gap-1 sm:gap-5">
+          <nav
+            id="main-nav"
+            className={mobile ? "expanded" : ""}
+            aria-label="Main"
+            onClick={(e) => {
+              if ((e.target as Element).closest("a")) close();
+            }}
+          >
+            {(Object.keys(menus) as Group[]).map((label) => (
+              <div key={label}>
+                <button
+                  id={"open-" + label}
+                  aria-expanded={label === group}
+                  aria-controls={"menu-" + label}
+                  onClick={() => {
+                    setGroup(label === group ? null : label);
+                    track("menu_selected", { label });
+                  }}
+                >
+                  {label}
+                  <ChevronDown size={15} />
+                </button>
+                <div
+                  className="ss-mega"
+                  hidden={group !== label}
+                  id={"menu-" + label}
+                >
+                  {menus[label].map(([title, ...items]) => (
+                    <section key={title}>
+                      <h2>{title}</h2>
+                      {items.map(([name, to]) => (
+                        <Link
+                          key={to}
+                          to={to}
+                          onClick={() => track("nav_selected", { path: to })}
+                        >
+                          {name}
+                          <ArrowUpRight size={14} />
+                        </Link>
+                      ))}
+                    </section>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <Link className="ss-free" to="/tools">
+              <Sparkles size={16} />
+              Free tools
+            </Link>
+            <Link to={plans}>Pricing</Link>
+            <Link to="/auth" className="ss-mobile-auth">
+              Sign in
+            </Link>
+          </nav>
           <Link
             to="/auth"
-            className="hidden text-sm font-semibold sm:block"
+            className="ss-auth"
             onClick={() => track("nav_login")}
           >
-            Log in
+            <UserRound size={17} />
+            Sign in
           </Link>
           <Link
-            to={target}
-            onClick={() => track("nav_action", { target })}
-            className="rounded-[10px] bg-[#101b32] px-3 py-3 text-xs font-semibold text-white hover:bg-slate-700 sm:px-5 sm:text-sm"
+            className="ss-nav-cta"
+            onClick={close}
+            to={preview ? (pricing ? "/contact" : plans) : "/signup?plan=trial"}
           >
-            {upcoming ? "Get updates" : pricing ? "Contact us" : "Get started"}
+            {preview
+              ? pricing
+                ? "Contact us"
+                : "Get updates"
+              : "Start $1 trial"}
+            <ArrowRight size={18} />
           </Link>
           <button
-            aria-label={open ? "Close menu" : "Open menu"}
-            aria-expanded={open}
+            className="ss-burger"
+            ref={toggle}
+            aria-expanded={mobile}
+            aria-label={mobile ? "Close menu" : "Open menu"}
             aria-controls="main-nav"
-            onClick={() => setOpen(!open)}
-            className="grid h-10 w-10 place-items-center lg:hidden"
+            onClick={() => {
+              setGroup(null);
+              setMobile(!mobile);
+            }}
           >
-            {open ? <X /> : <Menu />}
+            {mobile ? <X /> : <Menu />}
           </button>
         </div>
-      </div>
-    </header>
+      </header>
+    </>
   );
 }

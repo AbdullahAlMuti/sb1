@@ -1,41 +1,19 @@
 import { useEffect } from "react";
-import {
-  ArrowRight,
-  ChevronDown,
-  ArrowDown,
-  Search,
-  Package,
-  ShoppingCart,
-} from "lucide-react";
-import { Link } from "react-router-dom";
+import { ArrowRight, ChevronDown, ArrowDown, Check } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import { SellerVisual, Tour } from "@/components/SellerTour";
 import SellerDemo from "@/components/SellerDemo";
 import { Interest, PlatformSelector } from "@/components/PlatformSelector";
 import { track } from "@/lib/analytics";
 import { SITE_URL, useSeo } from "@/lib/useSeo";
 import "./selling.css";
+import "./platform-layout.css";
 
 import { platforms, type Platform } from "@/config/platforms";
 import { pages } from "@/config/landing.mjs";
 
-const steps = [
-  [
-    Search,
-    "Import product details",
-    "Use the Chrome extension to bring titles, photos and options into your draft from Amazon or Walmart.",
-  ],
-  [
-    Package,
-    "Check the numbers",
-    "Review your SKU, shipping costs and estimated fees. Set a price and check the draft before publishing on eBay.",
-  ],
-  [
-    ShoppingCart,
-    "Follow each order",
-    "See which listings are active and which orders still need shipping from your eBay dashboard.",
-  ],
-] as const;
 const faq = [
   [
     "What can I use today?",
@@ -55,6 +33,13 @@ const faq = [
   ],
 ];
 export default function Index({ platform }: { platform?: Platform }) {
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (!hash) return;
+    const section =
+      document.getElementById(hash.slice(1)) ?? document.getElementById("how");
+    section?.scrollIntoView({ block: "start" });
+  }, [hash, platform]);
   const mode = platform ?? "home";
   const page = pages[mode];
   const upcoming = platform === "both" || platform === "shopify";
@@ -71,83 +56,140 @@ export default function Index({ platform }: { platform?: Platform }) {
       <Navbar />
       <main>
         <section className="ss-hero">
-          <svg
-            className="ss-waves"
-            aria-hidden="true"
-            viewBox="0 0 1440 820"
-            preserveAspectRatio="none"
-          >
-            {Array.from({ length: 19 }, (_, i) => (
-              <path
-                key={i}
-                d={`M-50 ${195 + i * 15} C245 ${202 + i * 6} 225 ${655 - i * 8} 750 647 S1120 ${218 + i * 7} 1490 ${177 + i * 16}`}
-                fill="none"
-                stroke="currentColor"
-              />
-            ))}
-          </svg>
-          <PlatformSelector active={platform ?? null} />
-          {upcoming && <p className="ss-status">Coming soon · Preview only</p>}
-          <h1>
-            {page.headline}
-            <span>{page.accent}</span>
-          </h1>
-          <p className="ss-lead">{page.text}</p>
-          {upcoming ? (
-            <Interest platform={platform} />
-          ) : (
-            <div className="ss-actions">
+          <div className="ss-split">
+            <div id="interest">
               <Link
-                className="ss-button ss-primary"
-                to="/signup?plan=trial"
-                onClick={() => track("cta_plan_trial", { source: mode })}
+                className="ss-badge"
+                to={
+                  upcoming ? "/pricing?platform=" + platform : "/ebay#dashboard"
+                }
               >
-                Start $1 eBay trial <ArrowRight size={18} />
+                {upcoming
+                  ? "Coming soon · Preview only"
+                  : platform
+                    ? "eBay seller tools"
+                    : "SellerSuit for eBay"}
+                <ArrowRight size={15} />
               </Link>
-              <a
-                className="ss-button"
-                href="#how"
-                onClick={() => track("how_selected", { platform: mode })}
-              >
-                How it works <ArrowDown size={17} />
-              </a>
+              <h1>
+                {page.headline}
+                <span>{page.accent}</span>
+              </h1>
+              <p className="ss-lead">{page.text}</p>
+              {upcoming ? (
+                <Interest platform={platform} />
+              ) : (
+                <div className="ss-actions">
+                  <Link
+                    className="ss-button ss-primary"
+                    to="/signup?plan=trial"
+                    onClick={() => track("cta_plan_trial", { source: mode })}
+                  >
+                    Start $1 eBay trial <ArrowRight size={18} />
+                  </Link>
+                  <a
+                    className="ss-button"
+                    href="#how"
+                    onClick={() => track("how_selected", { platform: mode })}
+                  >
+                    How it works <ArrowDown size={17} />
+                  </a>
+                </div>
+              )}
+              {upcoming ? (
+                <Link className="ss-text" to="/ebay">
+                  Explore eBay tools available now →
+                </Link>
+              ) : (
+                <p className="ss-note">
+                  7 days · One-time payment ·{" "}
+                  <Link to="/pricing?platform=ebay">Compare plans</Link>
+                </p>
+              )}
+              {!upcoming && (
+                <div className="ss-checks">
+                  <span>
+                    <Check />
+                    10 listings
+                  </span>
+                  <span>
+                    <Check />
+                    10 AI credits
+                  </span>
+                  <span>
+                    <Check />
+                    Bulk listing
+                  </span>
+                </div>
+              )}
             </div>
-          )}
-          {upcoming ? (
-            <Link className="ss-text" to="/ebay">
-              Explore eBay tools available now →
-            </Link>
-          ) : (
-            <p className="ss-note">
-              7 days · One-time payment ·{" "}
-              <Link to="/pricing?platform=ebay">Compare plans</Link>
-            </p>
-          )}
+            <SellerVisual platform={platform ?? "ebay"} />
+          </div>
+        </section>
+        <div className="ss-directory">
+          <span>Explore SellerSuit</span>
+          <PlatformSelector active={platform ?? null} />
+        </div>
+        <Tour key={mode + hash} platform={platform ?? "ebay"} hash={hash} />
+        <section id="dashboard" className="ss-sample">
+          <h2>
+            {upcoming
+              ? "Explore the planned workspace"
+              : "Try the eBay dashboard"}
+          </h2>
+          <p>Switch views to explore an example with sample data.</p>
           <SellerDemo key={mode} platform={platform ?? "ebay"} />
         </section>
-        {!upcoming && (
-          <section className="ss-section" id="how">
-            <h2>From product page to eBay order</h2>
-            <div className="ss-steps">
-              {steps.map(([Icon, title, copy], i) => (
-                <article key={title}>
-                  <div className="flex items-center justify-between">
-                    <Icon size={25} aria-hidden />
-                    <span>0{i + 1}</span>
-                  </div>
-                  <h3>{title}</h3>
-                  <p>{copy}</p>
-                </article>
-              ))}
-            </div>
-            <Link to="/calculator" className="ss-text">
-              Try the profit calculator →
-            </Link>
-          </section>
-        )}
+        <section className="ss-section">
+          <h2>
+            {upcoming
+              ? "Explore related tools"
+              : "Free tools and seller guides"}
+          </h2>
+          <div className="ss-steps">
+            {[
+              [
+                "/tools",
+                "Title & keyword tools",
+                "Organize descriptive phrases and check the length of a listing title.",
+              ],
+              [
+                "/calculator",
+                "Profit calculator",
+                "Estimate profit after shipping and marketplace fees.",
+              ],
+              [
+                "/blog",
+                "Seller guides",
+                "Read practical guides to sourcing, listing and managing orders.",
+              ],
+            ].map(([url, label, body]) => (
+              <article key={url}>
+                <h3>{label}</h3>
+                <p>{body}</p>
+                <Link to={url} className="ss-text">
+                  Explore {label.toLowerCase()} →
+                </Link>
+              </article>
+            ))}
+          </div>
+        </section>
         <section className="ss-section ss-faq">
           <h2>Before you get started</h2>
-          {faq.slice(0, upcoming ? 1 : faq.length).map(([q, a]) => (
+          {(upcoming
+            ? [
+                faq[0],
+                [
+                  "How do I request access?",
+                  "Use the email button above and send the prefilled message. We can then contact you about availability.",
+                ],
+                [
+                  "Does the eBay trial include this?",
+                  "No. These tools are in development. There is no charge to request an update.",
+                ],
+              ]
+            : faq
+          ).map(([q, a]) => (
             <details key={q}>
               <summary>
                 {q}

@@ -220,7 +220,7 @@ function writeHtml(routePath, html) {
 }
 
 function buildSitemap(posts, categories) {
-  const staticRoutes = ["/", "/ebay", "/shopify", "/bundle", "/pricing", "/blog", "/about", "/contact", "/documentation"];
+  const staticRoutes = ["/", "/ebay", "/shopify", "/bundle", "/tools", "/research", "/pricing", "/blog", "/about", "/contact", "/documentation"];
   const urls = [
     ...staticRoutes.map((p) => ({ loc: `${SITE_URL}${p === "/" ? "" : p}`, lastmod: null })),
     ...categories.map((c) => ({ loc: `${SITE_URL}/blog/category/${c.slug}`, lastmod: null })),

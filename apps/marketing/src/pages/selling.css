@@ -20,7 +20,6 @@
   outline: 3px solid var(--ss-accent);
   outline-offset: 3px;
 }
-.ss-hero,
 .ss-pricing {
   position: relative;
   isolation: isolate;
@@ -31,29 +30,6 @@
     rgba(var(--ss-rgb), 0.045) 35%,
     rgba(var(--ss-rgb), 0.135) 60%,
     white 98%
-  );
-}
-.ss-waves,
-.ss-hero:before {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 80%;
-  z-index: -1;
-  color: var(--ss-accent);
-  opacity: 0.105;
-  pointer-events: none;
-}
-.ss-hero:before {
-  content: "";
-  background: radial-gradient(currentColor 1px, transparent 1px) center/19px
-    19px;
-  mask-image: linear-gradient(
-    90deg,
-    black,
-    transparent 36%,
-    transparent 64%,
-    black
   );
 }
 .ss-switch,

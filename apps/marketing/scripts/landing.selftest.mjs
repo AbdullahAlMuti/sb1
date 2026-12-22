@@ -103,6 +103,66 @@ try {
     }
     console.log(width, "passed");
   }
+  page.setDefaultTimeout(5000);
+  for (const width of [320, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const openMenu = async (label) => {
+      if (width < 1024)
+        await page.getByRole("button", { name: "Open menu" }).click();
+      await page.locator("#open-" + label).click();
+      await page.locator("#menu-" + label).waitFor();
+    };
+    await openMenu("Products");
+    await page.getByText("Product research demo", { exact: true }).click();
+    await page.locator(".ss-results").waitFor();
+    await page.getByLabel("Search examples").fill("lantern");
+    assert.equal(await page.locator(".ss-results article").count(), 2);
+    await page.locator(".ss-results button").first().click();
+    await page.getByText("Shortlist (1)").click();
+    await page
+      .locator('.ss-research-tabs a[aria-current="page"]')
+      .filter({ hasText: "Shortlist" })
+      .waitFor();
+    assert.equal(await page.locator(".ss-results article").count(), 1);
+    await page.getByText("Market insights", { exact: true }).click();
+    await page
+      .locator('.ss-research-tabs a[aria-current="page"]')
+      .filter({ hasText: "Market insights" })
+      .waitFor();
+    assert.equal(await page.locator(".ss-results article").count(), 3);
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await openMenu("Resources");
+    await page
+      .locator("#menu-Resources a")
+      .filter({ hasText: "Title checker" })
+      .click();
+    await page.locator("#listing").fill("LED lantern");
+    await page.locator("#terms").fill("LED, Camping, camping");
+    await page.getByText("+ camping", { exact: true }).click();
+    assert.equal(
+      await page.locator("#listing").inputValue(),
+      "LED lantern camping",
+    );
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await openMenu("Solutions");
+    await page
+      .locator("#menu-Solutions a")
+      .filter({ hasText: "Bulk listing" })
+      .click();
+    await page
+      .locator(".ss-tour-body button[aria-pressed=true]")
+      .filter({ hasText: "Bulk listing" })
+      .waitFor();
+    console.log("Navigation and demo tools passed", width);
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
