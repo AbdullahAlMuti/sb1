@@ -18,35 +18,35 @@ const routes = [
   [
     "Beginners",
     "Prepare your first listing",
-    "Start with one product. Check costs and shipping, write a descriptive title, then review the draft before publishing.",
+    "Check costs, write a title and review your draft.",
     "Follow the walkthrough",
     "/how-it-works",
   ],
   [
     "eBay sellers",
     "Plan a batch of listings",
-    "Compare prices, organize product variations and check how many listing credits you have before sending a batch to eBay.",
+    "Review prices, variations and credits before publishing.",
     "Explore bulk listing",
     "/ebay#bulk",
   ],
   [
     "Shopify stores",
     "Research a store concept",
-    "Compare sample storefronts, study their product mix and save ideas in the demo. The Shopify workspace is in development.",
+    "Compare sample stores and save ideas in the demo.",
     "Explore sample stores",
     "/research?view=stores",
   ],
   [
     "Resellers",
     "Decide what to restock",
-    "Compare units sold by category and review the cost of replacing stock. Check the margin on your own prices before reordering.",
+    "Compare category sales before reordering.",
     "View category reports",
     "/research?view=market",
   ],
   [
     "Supplier sourcing",
     "Check the delivered cost",
-    "A lower unit cost can be offset by shipping. Compare supplier costs and check your fulfillment terms before listing.",
+    "Compare supplier prices with shipping included.",
     "Compare sample suppliers",
     "/research?view=sourcing",
   ],
@@ -60,7 +60,7 @@ export function SellerPath({ platform }: { platform?: Platform }) {
   return (
     <section className="ss-section ss-path" id="seller-guide">
       <p className="ss-eyebrow">Seller guide</p>
-      <h2>Where are you in your selling journey?</h2>
+      <h2>What do you want to do?</h2>
       <div className="ss-options" role="group" aria-label="Seller type">
         {routes.map(([label], i) => (
           <button

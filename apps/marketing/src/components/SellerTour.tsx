@@ -1,6 +1,13 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Check, Package, Search, TrendingUp } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Package,
+  Search,
+  TrendingUp,
+} from "lucide-react";
 import { track } from "@/lib/analytics";
 import type { Platform } from "@/config/platforms";
 
@@ -60,7 +67,7 @@ const tours = {
       "research",
       "Product explorer",
       "Explore product ideas",
-      "The planned explorer would group products by category so you can compare potential additions to your store.",
+      "Browse sample products by category.",
       "Preview research",
       "#dashboard",
     ],
@@ -68,7 +75,7 @@ const tours = {
       "stores",
       "Store research",
       "Compare how stores sell",
-      "Explore the proposed store view for comparing categories, products and pricing across Shopify stores.",
+      "Compare products and prices across sample stores.",
       "Preview store data",
       "#dashboard",
     ],
@@ -76,7 +83,7 @@ const tours = {
       "saved",
       "Shortlist",
       "Keep ideas together",
-      "The shortlist would keep potential products in one place for your next round of research.",
+      "Save products to revisit as you compare ideas.",
       "Request updates",
       "#interest",
     ],
@@ -130,7 +137,7 @@ export function Tour({ platform, hash }: { platform: Platform; hash: string }) {
     <section id="how" className="ss-section ss-tour">
       <h2>
         {platform === "ebay"
-          ? "From your first listing to a full catalog"
+          ? "Explore eBay tools"
           : platform === "both"
             ? "How the bundle would work"
             : "Inside the Shopify preview"}
@@ -189,8 +196,68 @@ export function Tour({ platform, hash }: { platform: Platform; hash: string }) {
     </section>
   );
 }
+const storefronts = [
+  ["naturae", "Plants & home"],
+  ["blendora", "Kitchen"],
+  ["lumea", "Skincare"],
+];
+function StoreShowcase() {
+  const [index, setIndex] = useState(0);
+  const [image, category] = storefronts[index];
+  return (
+    <div
+      className="ss-visual flow-stores"
+      role="region"
+      aria-label="Sample storefronts"
+      aria-roledescription="carousel"
+    >
+      <div className="ss-orbit" />
+      <div className="flow-store">
+        <div className="flow-chrome">
+          <i />
+          <i />
+          <i />
+          Sample storefront
+        </div>
+        <img
+          key={image}
+          src={"/mocks/designs/store_" + image + ".png"}
+          alt={category + " sample store"}
+          width="600"
+          height="600"
+        />
+        <div className="flow-heading">
+          <button
+            aria-label="Previous store"
+            onClick={() =>
+              setIndex((index + storefronts.length - 1) % storefronts.length)
+            }
+          >
+            <ArrowLeft size={18} />
+          </button>
+          <strong aria-live="polite">
+            {category} · {index + 1}/{storefronts.length}
+          </strong>
+          <button
+            aria-label="Next store"
+            onClick={() => setIndex((index + 1) % storefronts.length)}
+          >
+            <ArrowRight size={18} />
+          </button>
+        </div>
+      </div>
+      <Link className="ss-float ss-search" to="/research?view=stores">
+        <Search size={19} />
+        Explore sample stores
+        <span>
+          <ArrowRight size={20} />
+        </span>
+      </Link>
+    </div>
+  );
+}
 export function SellerVisual({ platform }: { platform: Platform }) {
-  const shop = platform === "shopify";
+  if (platform === "shopify") return <StoreShowcase />;
   const bundle = platform === "both";
   return (
     <div className="ss-visual">
@@ -205,9 +272,9 @@ export function SellerVisual({ platform }: { platform: Platform }) {
       <div className="ss-float ss-trend" aria-hidden="true">
         <small>
           <TrendingUp size={17} />
-          {shop ? "Store activity" : bundle ? "eBay orders" : "Sample sales"}
+          {bundle ? "Sample orders" : "Sample sales"}
         </small>
-        <strong>{shop ? "96 stores" : bundle ? "486" : "$24,860"}</strong>
+        <strong>{bundle ? "486" : "$24,860"}</strong>
         <svg viewBox="0 0 164 46">
           <path
             d="M0 39 17 32 28 36 46 20 64 24 86 15 104 21 121 12 136 14 164 2V46H0Z"
@@ -224,31 +291,21 @@ export function SellerVisual({ platform }: { platform: Platform }) {
       <div className="ss-float ss-product" aria-hidden="true">
         <img src="/camping_lantern.png" width="90" height="90" alt="" />
         <b>LED lantern</b>
-        <small>{shop ? "Shortlisted" : "$34.99"}</small>
+        <small>$34.99</small>
       </div>
       <Link
         className="ss-float ss-search"
-        to={
-          shop
-            ? "/research?view=stores"
-            : bundle
-              ? "/bundle#dashboard"
-              : "/research?q=lantern"
-        }
+        to={bundle ? "/bundle#dashboard" : "/research?q=lantern"}
       >
         <Search size={19} />
-        {shop
-          ? "Find a store"
-          : bundle
-            ? "Choose workspace"
-            : "Camping lantern"}
+        {bundle ? "Choose workspace" : "Camping lantern"}
         <span>
           <ArrowRight size={20} />
         </span>
       </Link>
       <div className="ss-float ss-state" aria-hidden="true">
         <Package size={20} />
-        {shop ? "Idea saved" : bundle ? "Two workspaces" : "Listing ready"}
+        {bundle ? "Two workspaces" : "Listing ready"}
         <Check size={16} />
       </div>
     </div>

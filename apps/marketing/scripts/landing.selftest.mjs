@@ -53,6 +53,21 @@ try {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
+      const steps = page.locator(".flow-steps button");
+      assert.equal(await page.locator("#workflow").count(), 1);
+      await page.locator(".flow-steps").scrollIntoViewIfNeeded();
+      await steps.nth(1).click();
+      assert.equal(await steps.nth(1).getAttribute("aria-pressed"), "true");
+      await page.locator(".flow-actions button").click();
+      assert.equal(await steps.nth(2).getAttribute("aria-pressed"), "true");
+      if (key === "shopify") {
+        await page.getByLabel("Next store", { exact: true }).click();
+        await page.getByAltText("Kitchen sample store").waitFor();
+      }
+      await page.getByLabel("Next tools", { exact: true }).click();
+      await page.waitForFunction(
+        () => document.querySelector(".flow-rail").scrollLeft > 0,
+      );
       const tools = page.locator(".ss-tools button");
       await tools.nth(1).click();
       assert.equal(await tools.nth(1).getAttribute("aria-pressed"), "true");

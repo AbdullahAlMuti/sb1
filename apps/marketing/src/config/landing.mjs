@@ -1,26 +1,26 @@
 export const pages = {
   home: {
-    title: "SellerSuit | eBay listing and order tools",
+    title: "SellerSuit | eBay tools and Shopify research preview",
     headline: "Less time on listings.",
     accent: "More time to sell.",
-    text: "Turn Amazon and Walmart product details into eBay listings. Check your margins and track orders in one dashboard.",
+    text: "Turn Amazon and Walmart products into eBay listings. Track every order in one place.",
   },
   ebay: {
     title: "eBay listing software and order tracking | SellerSuit",
     headline: "List faster on eBay.",
     accent: "Know your margins.",
-    text: "Import product details, review your selling price and keep track of eBay orders without switching between spreadsheets.",
+    text: "Import products, check your profit and publish to eBay.",
   },
   shopify: {
     title: "Shopify product research preview | SellerSuit",
-    headline: "Research products",
-    accent: "for your Shopify store.",
-    text: "We’re building a way to explore products, compare stores and save ideas for your next launch.",
+    headline: "Find products",
+    accent: "for Shopify.",
+    text: "Preview store comparisons and save ideas for your next launch.",
   },
   both: {
     title: "eBay and Shopify bundle preview | SellerSuit",
     headline: "eBay and Shopify.",
-    accent: "One shared dashboard.",
-    text: "Our planned bundle brings eBay listing tools and Shopify research together with one login and one bill.",
+    accent: "One dashboard.",
+    text: "Preview eBay listings and Shopify research in one workspace.",
   },
 };

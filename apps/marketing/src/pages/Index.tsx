@@ -16,6 +16,8 @@ import { track } from "@/lib/analytics";
 import { SITE_URL, useSeo } from "@/lib/useSeo";
 import "./selling.css";
 import "./platform-layout.css";
+import { LogoStrip, Workflow, ToolRail } from "@/components/SellingFlow";
+import "./selling-flow.css";
 
 import { platforms, type Platform } from "@/config/platforms";
 import { pages } from "@/config/landing.mjs";
@@ -64,19 +66,10 @@ export default function Index({ platform }: { platform?: Platform }) {
         <section className="ss-hero">
           <div className="ss-split">
             <div id="interest">
-              <Link
-                className="ss-badge"
-                to={
-                  upcoming ? "/pricing?platform=" + platform : "/ebay#dashboard"
-                }
-              >
-                {upcoming
-                  ? "Coming soon · Preview only"
-                  : platform
-                    ? "eBay seller tools"
-                    : "SellerSuit for eBay"}
-                <ArrowRight size={15} />
-              </Link>
+              <PlatformSelector active={platform ?? "ebay"} />
+              {upcoming && (
+                <p className="flow-preview">Coming soon · Preview only</p>
+              )}
               <h1>
                 {page.headline}
                 <span>{page.accent}</span>
@@ -95,7 +88,7 @@ export default function Index({ platform }: { platform?: Platform }) {
                   </Link>
                   <a
                     className="ss-button"
-                    href="#how"
+                    href="#workflow"
                     onClick={() => track("how_selected", { platform: mode })}
                   >
                     How it works <ArrowDown size={17} />
@@ -129,15 +122,17 @@ export default function Index({ platform }: { platform?: Platform }) {
                 </div>
               )}
             </div>
-            <SellerVisual platform={platform ?? "ebay"} />
+            <SellerVisual key={mode} platform={platform ?? "ebay"} />
           </div>
         </section>
-        <div className="ss-directory">
-          <span>Explore SellerSuit</span>
-          <PlatformSelector active={platform ?? null} />
-        </div>
+        <LogoStrip />
+        <Workflow key={"workflow-" + mode} platform={platform ?? "ebay"} />
         <SellerPath key={mode} platform={platform} />
-        <Tour key={mode + hash} platform={platform ?? "ebay"} hash={hash} />
+        <Tour
+          key={"tour-" + mode + hash}
+          platform={platform ?? "ebay"}
+          hash={hash}
+        />
         <section id="dashboard" className="ss-sample">
           <h2>
             {upcoming
@@ -149,40 +144,7 @@ export default function Index({ platform }: { platform?: Platform }) {
         </section>
         <MarketReport />
         <GuideCarousel />
-        <section className="ss-section">
-          <h2>
-            {upcoming
-              ? "Explore related tools"
-              : "Free tools and seller guides"}
-          </h2>
-          <div className="ss-steps">
-            {[
-              [
-                "/tools",
-                "Title & keyword tools",
-                "Organize descriptive phrases and check the length of a listing title.",
-              ],
-              [
-                "/calculator",
-                "Profit calculator",
-                "Estimate profit after shipping and marketplace fees.",
-              ],
-              [
-                "/blog",
-                "Seller guides",
-                "Read practical guides to sourcing, listing and managing orders.",
-              ],
-            ].map(([url, label, body]) => (
-              <article key={url}>
-                <h3>{label}</h3>
-                <p>{body}</p>
-                <Link to={url} className="ss-text">
-                  Explore {label.toLowerCase()} →
-                </Link>
-              </article>
-            ))}
-          </div>
-        </section>
+        <ToolRail key={"tools-" + mode} shop={platform === "shopify"} />
         <section className="ss-section ss-faq">
           <h2>Before you get started</h2>
           {(upcoming
