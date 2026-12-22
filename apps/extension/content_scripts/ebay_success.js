@@ -18,7 +18,12 @@
   const WATCH_TIMEOUT_MS = 20 * 60 * 1000; // 20 min — generous review time, bounded so it can't run forever
   const startedAt = Date.now();
 
-  function scrapeItemDetails() {
+  // Reading innerText forces a full layout, so page changes may only trigger it this often.
+  const TEXT_READ_INTERVAL_MS = 250;
+  let lastTextReadAt = 0;
+  let pendingTextCheck = null;
+
+  function scrapeItemDetails(readPageText) {
     const params = new URLSearchParams(window.location.search);
     let draftId = params.get('draftId') || params.get('draftid');
     let itemId = params.get('itemId') || params.get('itemid') || params.get('id');
@@ -31,7 +36,8 @@
       }
     }
 
-    if (!itemId) {
+    if (!itemId && readPageText) {
+      lastTextReadAt = Date.now();
       const bodyText = document.body ? document.body.innerText : '';
       const match = bodyText.match(/(?:Item ID|Item number|Listing ID|itemId=):\s*(\d{12})/i) ||
                     bodyText.match(/\/itm\/(\d+)/);
@@ -152,14 +158,29 @@
     }, 6000);
   }
 
-  function checkNow() {
+  function checkNow(readPageText = true) {
     if (reported) return true;
-    const details = scrapeItemDetails();
+    const details = scrapeItemDetails(readPageText);
     if (details.itemId) {
       handleFound(details);
       return true;
     }
     return false;
+  }
+
+  // Page changes arrive in bursts while the seller types. The URL and item link
+  // are checked every time; the page text is read now or when its interval ends.
+  function onPageChange() {
+    if (checkNow(false) || pendingTextCheck) return;
+    const wait = lastTextReadAt + TEXT_READ_INTERVAL_MS - Date.now();
+    if (wait <= 0) checkNow();
+    else pendingTextCheck = setTimeout(runPendingTextCheck, wait);
+  }
+
+  function runPendingTextCheck() {
+    clearTimeout(pendingTextCheck);
+    pendingTextCheck = null;
+    checkNow();
   }
 
   // Immediate check covers the case of loading directly onto an already-published
@@ -170,7 +191,7 @@
   // reviewing the draft and clicks "List it" — DOM mutations, URL changes
   // (history.pushState/replaceState don't fire 'popstate'), and plain polling
   // as a catch-all since eBay's SPA internals aren't something we control.
-  const observer = new MutationObserver(() => { checkNow(); });
+  const observer = new MutationObserver(onPageChange);
   if (document.body) {
     observer.observe(document.body, { childList: true, subtree: true });
   }
@@ -189,6 +210,8 @@
   }, 2000);
 
   window.addEventListener('beforeunload', () => {
+    // eBay may redirect right after publishing: do not lose a check that was waiting.
+    if (pendingTextCheck) runPendingTextCheck();
     observer.disconnect();
     clearInterval(pollInterval);
   });
