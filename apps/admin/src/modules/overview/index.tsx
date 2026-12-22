@@ -7,7 +7,8 @@ import { StateLayout } from "@/core/ui/StateLayout";
 import { day, num } from "@/core/format";
 import { planName } from "@/modules/users/status";
 import { useUserCounts, useUsers } from "@/modules/users/useUsers";
-import { syncProblemsQuery } from "./useOverview";
+import { aiAlertItem } from "./aiAlert";
+import { aiAlertQuery, syncQuery } from "./useOverview";
 
 function Item({ to, title, sub, end }: { to: string; title: string; sub: string; end: string }) {
   return (
@@ -24,14 +25,14 @@ function Item({ to, title, sub, end }: { to: string; title: string; sub: string;
 /** Every number here comes from a query; money stays empty until Stripe is connected. */
 export default function OverviewPage() {
   const counts = useUserCounts();
-  const sync = useQuery(syncProblemsQuery);
+  const sync = useQuery(syncQuery);
+  const ai = useQuery(aiAlertQuery);
   const latest = useUsers({ tab: "all", search: "", page: 1 });
 
   const c = counts.data;
   const attention = [
-    ...(sync.data ?? []).map((s) => ({
-      to: `/users/${s.userId}`, title: "eBay sync is failing", sub: `${s.name} · ${s.reason}`, end: `${s.count} in 7 days`,
-    })),
+    ...(ai.data ? [aiAlertItem(ai.data)] : []),
+    ...(sync.data?.alerts ?? []).map(({ userId, ...s }) => ({ to: `/users/${userId}`, ...s })),
     ...(c?.unconfirmed ? [{ to: "/users?view=unconfirmed", title: "Plans without a confirmed payment", sub: "On a plan, but Stripe has not confirmed it", end: num(c.unconfirmed) }] : []),
     ...(c?.ended ? [{ to: "/users?view=ended", title: "Trials ended without buying", sub: "A message could bring them back", end: num(c.ended) }] : []),
   ];
@@ -39,11 +40,11 @@ export default function OverviewPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Overview" description={format(new Date(), "EEEE, MMMM d")} />
+      <PageHeader title="Home" description={format(new Date(), "EEEE, MMMM d")} />
       <StatCard
         label="Key numbers"
         stats={[
-          { label: "Paid users", value: c ? num(c.paid) : counts.isError ? "–" : "…", note: c ? `${num(c.trial)} on trial, ${num(c.all)} accounts` : "\u00a0", to: "/users?view=paid" },
+          { label: "Paid customers", value: c ? num(c.paid) : counts.isError ? "–" : "…", note: c ? `${num(c.trial)} on trial, ${num(c.all)} accounts` : "\u00a0", to: "/users?view=paid" },
           { label: "Received this month", value: "–", note: noStripe, to: "/payments" },
           { label: "Expected next month", value: "–", note: noStripe, to: "/payments?view=upcoming" },
           { label: "Refunds this month", value: "–", note: noStripe, to: "/payments?view=refunds" },
@@ -53,15 +54,15 @@ export default function OverviewPage() {
         <section className={cardClass}>
           <CardHead title="Needs attention" />
           <StateLayout
-            isLoading={counts.isLoading || sync.isLoading}
-            isError={counts.isError || sync.isError}
-            onRetry={() => { void counts.refetch(); void sync.refetch(); }}
+            isLoading={counts.isLoading || sync.isLoading || ai.isLoading}
+            isError={counts.isError || sync.isError || ai.isError}
+            onRetry={() => { void counts.refetch(); void sync.refetch(); void ai.refetch(); }}
           >
             {attention.length ? attention.map((a) => <Item key={a.to} {...a} />) : <Note title="Nothing needs you today" />}
           </StateLayout>
         </section>
         <section className={cardClass}>
-          <CardHead title="New users"><Link to="/users" className={linkClass}>View all</Link></CardHead>
+          <CardHead title="New customers"><Link to="/users" className={linkClass}>View all</Link></CardHead>
           <StateLayout isLoading={latest.isLoading} isError={latest.isError} isEmpty={latest.data?.rows.length === 0} onRetry={() => latest.refetch()}>
             {latest.data?.rows.slice(0, 6).map((u) => (
               <Item key={u.id} to={`/users/${u.id}`} title={u.full_name || u.email || "No name"} sub={u.plan ? planName(u.plan) : "No plan"} end={day(u.created_at)} />

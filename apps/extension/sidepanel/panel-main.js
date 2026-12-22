@@ -412,6 +412,15 @@
     if (actions) actions.classList.toggle('stale', !fresh);
   }
 
+  /** The admin can pause a supplier, or ask for a newer version, before anything opens on eBay. */
+  async function assertOpenForUpload(product) {
+    const { uploadStop } = await chrome.storage.local.get('uploadStop');
+    const supplier = (window.SSPricingApply && window.SSPricingApply.resolveSupplierKey(product)) || 'amazon';
+    const reason = uploadStop && (uploadStop.all || (uploadStop.suppliers || {})[supplier]);
+    if (reason) showToast(reason, 7000);
+    return !reason;
+  }
+
   async function assertFreshForUpload() {
     const tab = await getActiveTab();
     if (_productIsFreshForTab(tab)) return true;
@@ -559,7 +568,7 @@
     if (!product) { showToast('No product loaded — scan first'); return; }
 
     // Stale guard: never upload a product the active page no longer shows
-    if (!(await assertFreshForUpload())) return;
+    if (!(await assertFreshForUpload()) || !(await assertOpenForUpload(product))) return;
 
     // Readiness gate: say exactly what is wrong instead of failing on eBay.
     // Price blocks are left to the uploader, which validates the final merged
@@ -714,7 +723,7 @@
     if (!product) { showToast('No product loaded — scan first'); return; }
 
     // Stale guard: the extended editor must open with the on-page product
-    if (!(await assertFreshForUpload())) return;
+    if (!(await assertFreshForUpload()) || !(await assertOpenForUpload(product))) return;
 
     if (btnExtend) { btnExtend.disabled = true; btnExtend.textContent = 'Opening…'; }
 
@@ -913,6 +922,19 @@
 
     document.getElementById('btn-sign-in').addEventListener('click', doSignIn);
     document.getElementById('btn-log-out').addEventListener('click', doLogOut);
+
+    // Bring back the order sync button after "Hide" was used on eBay.
+    const btnShowSync = document.getElementById('btn-show-order-sync');
+    const drawShowSync = async () => {
+      const { orderSyncControl: c } = await chrome.storage.local.get('orderSyncControl');
+      btnShowSync.classList.toggle('hidden', !(c?.hidden || (c?.hideUntil || 0) > Date.now()));
+    };
+    btnShowSync.addEventListener('click', async () => {
+      const { orderSyncControl: c } = await chrome.storage.local.get('orderSyncControl');
+      await chrome.storage.local.set({ orderSyncControl: { side: c?.side || 'right', y: c?.y ?? 0.7 } });
+    });
+    chrome.storage.onChanged.addListener((changes) => { if ('orderSyncControl' in changes) drawShowSync(); });
+    drawShowSync();
 
     initModeToggle();
 

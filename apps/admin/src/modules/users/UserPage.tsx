@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@repo/ui/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@repo/ui/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@repo/ui/components/ui/dropdown-menu";
 import { EntityFormDialog } from "@/core/entity/EntityFormDialog";
 import { type FieldDef, type FormValues } from "@/core/entity/types";
 import { AuditTrailList } from "@/core/ui/AuditTrailList";
@@ -16,7 +16,7 @@ import { day, num } from "@/core/format";
 import { UserFeatures } from "./UserFeatures";
 import { planName, planState, STATE_LABEL } from "./status";
 import { useUser, useUserActivity, useUserListings } from "./useUsers";
-import { useAdjustCredits, useChangePlan, useExtendSubscription, usePlansList, useToggleStatus, useVerifyEmail } from "./userActions";
+import { useAdjustCredits, useChangePlan, useDeleteCustomer, useDownloadData, useExtendSubscription, usePlansList, useToggleStatus, useVerifyEmail } from "./userActions";
 
 type Action = "credits" | "plan" | "extend";
 
@@ -40,13 +40,21 @@ function Customer({ userId }: { userId: string }) {
   const listings = useUserListings(userId);
   const { data: plans } = usePlansList();
   const [action, setAction] = useState<Action | null>(null);
-  const [confirm, setConfirm] = useState<"status" | "email" | null>(null);
+  const [confirm, setConfirm] = useState<"status" | "email" | "delete" | null>(null);
 
   const adjustCredits = useAdjustCredits(userId);
   const changePlan = useChangePlan(userId);
   const extend = useExtendSubscription(userId);
   const toggleStatus = useToggleStatus(userId);
   const verifyEmail = useVerifyEmail(userId);
+  const navigate = useNavigate();
+  const [progress, setProgress] = useState("");
+  const download = useDownloadData(userId);
+  const deleteCustomer = useDeleteCustomer(userId, () => navigate("/users", { replace: true }));
+  const startDownload = () => {
+    setProgress("Preparing the download…");
+    download.mutate((done, total) => setProgress(`Downloading ${done} of ${total}…`), { onSettled: () => setProgress("") });
+  };
 
   const fields = useMemo<Record<Action, FieldDef[]>>(
     () => ({
@@ -75,7 +83,7 @@ function Customer({ userId }: { userId: string }) {
 
   const back = (
     <Link to="/users" className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground">
-      <ArrowLeft className="h-4 w-4" />Users
+      <ArrowLeft className="h-4 w-4" />Customers
     </Link>
   );
 
@@ -107,6 +115,7 @@ function Customer({ userId }: { userId: string }) {
         description={`${user.full_name ? `${user.email} · ` : ""}Joined ${day(user.created_at)}${active ? "" : " · Suspended"}`}
         actions={
           <>
+            {progress && <span role="status" className="text-[13px] tabular-nums text-muted-foreground">{progress}</span>}
             <Button variant="outline" size="sm" className="h-9 text-[13px]" onClick={() => setAction("credits")}>Credits</Button>
             <Button variant="outline" size="sm" className="h-9 text-[13px]" onClick={() => setAction("plan")}>Change plan</Button>
             <DropdownMenu>
@@ -119,6 +128,9 @@ function Customer({ userId }: { userId: string }) {
                 <DropdownMenuItem className={active ? "text-red-700 dark:text-red-400" : ""} onClick={() => setConfirm("status")}>
                   {active ? "Suspend account" : "Turn account back on"}
                 </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={download.isPending} onClick={startDownload}>Download data</DropdownMenuItem>
+                {user.email && <DropdownMenuItem className="text-red-700 dark:text-red-400" onClick={() => setConfirm("delete")}>Delete account</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>
           </>
@@ -190,6 +202,17 @@ function Customer({ userId }: { userId: string }) {
         description={`Marks ${user.email} as verified without the customer clicking the link.`}
         confirmLabel="Verify"
         onConfirm={async () => { await verifyEmail.mutateAsync(); }}
+      />
+      <ConfirmDialog
+        open={confirm === "delete"}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title={`Delete ${name} for good?`}
+        description="Removes the login, orders, listings and settings. This cannot be undone. Only the admin log and paid checkouts stay. Download the data first if the customer asked for it."
+        destructive
+        reasonRequired
+        typeToConfirm={user.email ?? undefined}
+        confirmLabel="Delete account"
+        onConfirm={async (reason) => { await deleteCustomer.mutateAsync({ email: user.email ?? "", reason }); }}
       />
     </div>
   );

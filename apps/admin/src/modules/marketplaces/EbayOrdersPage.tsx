@@ -8,7 +8,7 @@ import { StatusBadge } from "@/core/ui/StatusBadge";
 import { day, num } from "@/core/format";
 import { CustomerCell } from "@/modules/users/CustomerCell";
 import { isFailing, type SyncProblem } from "@/modules/overview/syncProblems";
-import { syncProblemsQuery } from "@/modules/overview/useOverview";
+import { syncQuery } from "@/modules/overview/useOverview";
 import { ebayStatsQuery, sellersQuery, type Seller } from "./useEbay";
 
 const PAGE_SIZE = 25;
@@ -35,11 +35,11 @@ export default function EbayOrdersPage() {
   const navigate = useNavigate();
   const stats = useQuery(ebayStatsQuery);
   const sellers = useQuery(sellersQuery);
-  const problems = useQuery(syncProblemsQuery);
+  const problems = useQuery(syncQuery);
   const [tab, setTab] = useState("all");
   const [page, setPage] = useState(1);
 
-  const byUser = new Map(problems.data?.map((p) => [p.userId, p]));
+  const byUser = new Map(problems.data?.problems.map((p) => [p.userId, p]));
   const all: Row[] = (sellers.data ?? []).map((s) => {
     const problem = byUser.get(s.user_id);
     return { ...s, problem: isFailing(problem, s.latest_synced_at) ? problem : undefined };

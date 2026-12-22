@@ -15,6 +15,7 @@
  * Vercel serving: apps/marketing/vercel.json runs `handle: filesystem` first, so these
  * prerendered files are served as static HTML before the SPA catch-all rewrite.
  */
+import { pages } from "../src/config/landing.mjs";
 import { createClient } from "@supabase/supabase-js";
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -90,6 +91,8 @@ function renderPage(template, { title, description, canonical, image, type, json
     `<meta property="og:type" content="${esc(type || "website")}" />`,
     canonical ? `<meta property="og:url" content="${esc(canonical)}" />` : "",
     image ? `<meta property="og:image" content="${esc(image)}" />` : "",
+    `<meta name="twitter:title" content="${esc(title)}" />`,
+    description ? `<meta name="twitter:description" content="${esc(description)}" />` : "",
     `<meta name="twitter:card" content="summary_large_image" />`,
     image ? `<meta name="twitter:image" content="${esc(image)}" />` : "",
     ...(jsonLd || []).map(
@@ -99,7 +102,9 @@ function renderPage(template, { title, description, canonical, image, type, json
     .filter(Boolean)
     .join("\n    ");
 
-  let html = template;
+  let html = template
+    .replace(/<link rel="canonical"[^>]*>/gi, "")
+    .replace(/<meta\s+(?:property="og:[^"]+"|name="twitter:(?!site)[^"]+")[^>]*>/gi, "");
   // Replace the existing <title> (and the default description) then append our head.
   html = html.replace(/<title>[\s\S]*?<\/title>/i, "");
   html = html.replace(/<meta\s+name="description"[\s\S]*?\/>/i, "");
@@ -215,7 +220,7 @@ function writeHtml(routePath, html) {
 }
 
 function buildSitemap(posts, categories) {
-  const staticRoutes = ["/", "/blog", "/about", "/contact", "/documentation"];
+  const staticRoutes = ["/", "/ebay", "/shopify", "/bundle", "/tools", "/research", "/pricing", "/blog", "/about", "/contact", "/documentation"];
   const urls = [
     ...staticRoutes.map((p) => ({ loc: `${SITE_URL}${p === "/" ? "" : p}`, lastmod: null })),
     ...categories.map((c) => ({ loc: `${SITE_URL}/blog/category/${c.slug}`, lastmod: null })),
@@ -250,12 +255,24 @@ async function main() {
     console.warn("[prerender-blog] dist/index.html not found — run after vite build. Skipping.");
     return;
   }
+  const template = readFileSync(templatePath, "utf8");
+  // Static landing pages must also work when blog data is unavailable.
+  for (const [route, page] of Object.entries({ebay: pages.ebay, shopify: pages.shopify, bundle: pages.both})) {
+    const dir = resolve(DIST, route);
+    mkdirSync(dir, { recursive: true });
+    const preview = route === "ebay" ? "" : "<p>Coming soon</p>";
+    const html = renderPage(template, {
+      title: page.title, description: page.text, canonical: SITE_URL + "/" + route,
+      image: SITE_URL + "/logo.png",
+      bodyHtml: "<main>" + preview + "<h1>" + esc(page.headline + " " + page.accent) + "</h1><p>" + esc(page.text) + "</p></main>",
+    });
+    writeFileSync(resolve(dir, "index.html"), html, "utf8");
+  }
   if (!SUPABASE_URL || !SUPABASE_KEY) {
     console.warn("[prerender-blog] Supabase env not set — skipping blog prerender (SPA still serves /blog).");
     return;
   }
 
-  const template = readFileSync(templatePath, "utf8");
   const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
   const select = `

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { effectivePrice, normalizeWeights, parseImageLines, profitPerUnit } from "./lib";
+import { effectivePrice, isPublished, normalizeWeights, parseImageLines, profitPerUnit, publishProblems } from "./lib";
 
 describe("normalizeWeights", () => {
   it("normalizes weights to sum to 1", () => {
@@ -54,5 +54,20 @@ describe("profit helpers", () => {
     expect(
       profitPerUnit({ price: 20, discount_price: null, cost_price: null, shipping_cost: 0, profit: 0 }),
     ).toBeNull();
+  });
+});
+
+describe("publishing", () => {
+  it("shows only visible active or clearance products", () => {
+    expect(isPublished({ is_active: true, status: "active" })).toBe(true);
+    expect(isPublished({ is_active: true, status: "clearance" })).toBe(true);
+    expect(isPublished({ is_active: true, status: "archived" })).toBe(false);
+    expect(isPublished({ is_active: true, status: "inactive" })).toBe(false);
+    expect(isPublished({ is_active: false, status: "active" })).toBe(false);
+  });
+
+  it("lists what is missing before publishing", () => {
+    expect(publishProblems({ title: " ", price: 0, images: [] })).toHaveLength(3);
+    expect(publishProblems({ title: "Lamp", price: 10, images: ["https://a.com/1.jpg"] })).toEqual([]);
   });
 });

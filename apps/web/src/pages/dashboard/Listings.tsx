@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Download, MoreHorizontal, Plus, RefreshCw, Search, Sheet, X } from "lucide-react";
 import { endOfDay, format, startOfDay } from "date-fns";
@@ -8,7 +8,7 @@ import { Button } from "@repo/ui/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@repo/ui/components/ui/dropdown-menu";
 import { cn } from "@repo/ui/lib/utils";
 import { PeriodPicker } from "@/components/dashboard/ebay-orders/PeriodPicker";
-import { presetLabel, presetRange, recentMonths, type Period } from "@/components/dashboard/ebay-orders/period";
+import { presetLabel, presetRange, type Period } from "@/components/dashboard/ebay-orders/period";
 import { CreateListingDialog, DeleteListingsDialog, EditSkuDialog, primary } from "@/components/dashboard/listings/ListingDialogs";
 import { ListingsTable } from "@/components/dashboard/listings/ListingsTable";
 import { STATUSES, toCsv, type ListingRow } from "@/components/dashboard/listings/listings-data";
@@ -40,7 +40,6 @@ function ListingsPage({ userId }: { userId: string }) {
   const [deleting, setDeleting] = useState<{ ids: string[]; title?: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
-  const months = useMemo(() => recentMonths(), []);
 
   const { syncListings, getSettings, isSyncing } = useGoogleSheetsSync();
   const settings = getSettings();
@@ -225,7 +224,6 @@ function ListingsPage({ userId }: { userId: string }) {
               value={period.preset}
               label={presetLabel(period.preset, period.range)}
               range={period.range?.from ? { from: period.range.from, to: period.range.to } : undefined}
-              months={months}
               align="end"
               onPreset={(v) => applyPeriod(v, presetRange(v))}
               onCustom={(r) => applyPeriod("custom", { from: startOfDay(r.from), to: endOfDay(r.to) })}

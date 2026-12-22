@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, ChevronDown, CircleAlert } from "lucide-react";
 import { endOfDay, format, isToday, startOfDay } from "date-fns";
@@ -11,7 +11,7 @@ import { syncErrorText } from "@/lib/order-sync";
 import { formatCurrency, formatDay, orderNumber } from "@/components/dashboard/ebay-orders/order-utils";
 import { syncedText, type OrdersStart } from "@/components/dashboard/ebay-orders/orders-start";
 import { Status } from "@/components/dashboard/ebay-orders/OrdersTable";
-import { presetLabel, presetRange, recentMonths, spanText } from "@/components/dashboard/ebay-orders/period";
+import { presetLabel, presetRange, spanText } from "@/components/dashboard/ebay-orders/period";
 import { PeriodPicker } from "@/components/dashboard/ebay-orders/PeriodPicker";
 import { Breakdown } from "@/components/dashboard/overview/Breakdown";
 import { Card, cardClass, linkClass, LoadingRows, Note } from "@/components/dashboard/overview/Card";
@@ -42,7 +42,6 @@ function Overview({ userId }: { userId: string }) {
   // Nothing chosen yet means the most recent month that has orders.
   const [chosen, setChosen] = useState<{ preset: string; range: DateRange | undefined } | null>(null);
   const [compare, setCompare] = useState<CompareWith>("period");
-  const months = useMemo(() => recentMonths(), []);
   const { start, data, failed, comparison, comparisonFailed, open, retry } = useOverview(userId, chosen ? chosen.range ?? {} : "first", compare);
 
   const preset = chosen?.preset ?? firstPreset(start);
@@ -61,6 +60,9 @@ function Overview({ userId }: { userId: string }) {
           <h1 className="font-[inherit] text-lg font-semibold leading-7">Overview</h1>
           <p className="min-h-5 text-[13px] leading-5 text-foreground/65">
             {start && (neverSynced ? "No orders synced yet" : freshness(start))}
+            {!neverSynced && start?.sync?.mode === "off" && !errorCode && (
+              <> Automatic sync is off. <Link to={SYNC_SETTINGS} className={linkClass}>Turn on</Link></>
+            )}
             {start && tasks.map(({ text, to }) => (
               <span key={to}> · <Link to={to} className="whitespace-nowrap underline decoration-foreground/30 underline-offset-4 hover:text-foreground hover:decoration-current">{text}</Link></span>
             ))}
@@ -73,7 +75,6 @@ function Overview({ userId }: { userId: string }) {
                 value={preset}
                 label={start || chosen ? presetLabel(preset, range) : "Loading…"}
                 range={range}
-                months={months}
                 align="end"
                 onPreset={(v) => setChosen({ preset: v, range: presetRange(v) })}
                 onCustom={(r) => setChosen({ preset: "custom", range: { from: startOfDay(r.from), to: endOfDay(r.to) } })}

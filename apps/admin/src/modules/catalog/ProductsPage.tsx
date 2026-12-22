@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import {
   Archive,
+  Eye,
+  EyeOff,
   Flame,
   Package,
   Pencil,
@@ -27,6 +29,7 @@ import { PageHeader } from "@/core/ui/PageHeader";
 import { DataTable, type Column, type SortState } from "@/core/ui/DataTable";
 import { StatusBadge } from "@/core/ui/StatusBadge";
 import { ConfirmDialog } from "@/core/ui/ConfirmDialog";
+import { toastError } from "@/core/data/errors";
 import { useAdminMutation } from "@/core/data/mutate";
 import { insert, update, remove, logAdminAction } from "@/core/data/resource";
 import { keys } from "@/core/data/keys";
@@ -40,7 +43,7 @@ import {
   useSuppliers,
   type ProductFilters,
 } from "./api";
-import { effectivePrice, formatMoney, formatScore, profitPerUnit, RECOMMENDATION_META } from "./lib";
+import { effectivePrice, formatMoney, formatScore, isPublished, profitPerUnit, publishProblems, RECOMMENDATION_META } from "./lib";
 import { ProductFormDialog, type ProductFormResult } from "./ProductFormDialog";
 import { type CatalogProduct } from "./types";
 
@@ -132,6 +135,24 @@ export default function ProductsPage() {
     },
     { invalidate: INVALIDATE },
   );
+
+  const toggleVisibility = (row: CatalogProduct) => {
+    const hide = isPublished(row);
+    if (!hide) {
+      const missing = publishProblems({ title: row.title, price: row.price, images: row.image_url ? [row.image_url] : [] });
+      if (missing.length > 0) {
+        void toastError(`Before users can see it, add ${missing.join(", ")}.`);
+        return;
+      }
+    }
+    quickToggle.mutate({
+      row,
+      patch: hide
+        ? { is_active: false, status: "inactive" }
+        : { is_active: true, status: row.status === "clearance" ? "clearance" : "active", archived_at: null },
+      action: hide ? "product_hidden" : "product_published",
+    });
+  };
 
   const openEdit = async (row: CatalogProduct | null) => {
     setEditingImages(row ? await fetchProductImages(row.id).catch(() => []) : []);
@@ -240,16 +261,26 @@ export default function ProductsPage() {
           {r.is_must_sell && (
             <StatusBadge value={`Must Sell${r.must_sell_source === "auto" ? " (auto)" : ""}`} className="border-orange-200 bg-orange-50 text-orange-700" />
           )}
-          {!r.is_active && <StatusBadge value="hidden" />}
+          {isPublished(r) ? <StatusBadge value="on user page" className="border-emerald-200 bg-emerald-50 text-emerald-700" /> : <StatusBadge value="hidden" />}
         </div>
       ),
     },
     {
       id: "__actions",
       header: <span className="sr-only">Actions</span>,
-      className: "w-32 text-right",
+      className: "w-44 text-right",
       cell: (r) => (
         <div className="flex justify-end gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            title={isPublished(r) ? "Hide from users" : "Show to users"}
+            aria-label={isPublished(r) ? "Hide from users" : "Show to users"}
+            onClick={() => toggleVisibility(r)}
+          >
+            {isPublished(r) ? <Eye className="h-4 w-4 text-emerald-600" /> : <EyeOff className="h-4 w-4 text-slate-400" />}
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -306,7 +337,7 @@ export default function ProductsPage() {
     { label: "Exclude from auto-ranking", patch: { exclude_from_auto: true } },
     { label: "Include in auto-ranking", patch: { exclude_from_auto: false } },
     { label: "Reset ranking", patch: { reset_ranking: true }, confirm: true },
-    { label: "Archive", patch: { status: "archived" }, confirm: true },
+    { label: "Archive", patch: { status: "archived", is_active: false }, confirm: true },
     { label: "Delete", patch: { delete: true }, confirm: true },
   ];
 

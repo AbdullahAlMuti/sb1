@@ -9,6 +9,7 @@ import {
   requireExtensionNewAuthEnabled,
   validateExtensionAccessToken,
 } from "../_shared/extension-session.ts";
+import { EXTENSION_OPEN, isOlder, readConfig } from "../_shared/app-config.ts";
 import { checkRateLimit, getClientIp, rateLimitResponse } from "../_shared/rate-limit.ts";
 
 function getLimits(plan: Record<string, unknown> | null, userPlan: Record<string, unknown> | null) {
@@ -122,6 +123,9 @@ Deno.serve(async (req) => {
     const settings = (profileSettings?.settings as Record<string, unknown>) || {};
     const selectedListingTemplateId = settings.selected_listing_template_id as string || 'default-professional';
 
+    const { minimumVersion } = await readConfig(supabase, "extension", EXTENSION_OPEN);
+    const currentVersion = context.device.extension_version || null;
+
     return jsonResponse(req, {
       success: true,
       user: {
@@ -175,9 +179,9 @@ Deno.serve(async (req) => {
       warnings,
       featureFlags: flags,
       versionCompatibility: {
-        compatible: true,
-        minimumVersion: "1.3.1",
-        currentVersion: context.device.extension_version || null,
+        compatible: !currentVersion || !isOlder(currentVersion, minimumVersion),
+        minimumVersion,
+        currentVersion,
       },
     });
   } catch (error) {

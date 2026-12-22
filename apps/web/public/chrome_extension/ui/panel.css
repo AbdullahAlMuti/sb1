@@ -1,3 +1,98 @@
+/* ds-tokens:start — SellerSuit design tokens. Source of truth: ui/tokens.css.
+   Copied into each stylesheet by scripts/sync-design-tokens.js; edit ONLY here. */
+:root,
+.ss-panel-wrapper,
+.sb1c-card {
+  /* Neutrals (slate) */
+  --ds-white: #ffffff;
+  --ds-n-50: #f8fafc;
+  --ds-n-100: #f1f5f9;
+  --ds-n-200: #e2e8f0;
+  --ds-n-300: #cbd5e1;
+  --ds-n-400: #94a3b8;
+  --ds-n-500: #64748b;
+  --ds-n-600: #475569;
+  --ds-n-700: #334155;
+  --ds-n-800: #1e293b;
+  --ds-n-900: #0f172a;
+
+  /* Brand — the ONE accent: primary action, selection, focus */
+  --ds-brand: #2563eb;
+  --ds-brand-hover: #1d4ed8;
+  --ds-brand-active: #1e40af;
+  --ds-brand-soft: #eff6ff;
+  --ds-brand-border: #bfdbfe;
+  --ds-on-brand: #ffffff;
+
+  /* Semantic — always paired with text, never colour alone */
+  --ds-success: #047857;
+  --ds-success-soft: #ecfdf5;
+  --ds-success-border: #a7f3d0;
+  --ds-warning: #b45309;
+  --ds-warning-soft: #fffbeb;
+  --ds-warning-border: #fde68a;
+  --ds-danger: #b91c1c;
+  --ds-danger-soft: #fef2f2;
+  --ds-danger-border: #fecaca;
+
+  /* Roles */
+  --ds-bg: var(--ds-white);
+  --ds-bg-subtle: var(--ds-n-50);
+  --ds-bg-muted: var(--ds-n-100);
+  --ds-text: var(--ds-n-900);
+  --ds-text-secondary: var(--ds-n-600);
+  --ds-text-muted: var(--ds-n-500);
+  --ds-border: var(--ds-n-200);
+  --ds-border-strong: var(--ds-n-300);
+
+  /* Type — one family, six sizes */
+  --ds-font: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --ds-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ds-text-2xs: 11px;
+  --ds-text-xs: 12px;
+  --ds-text-sm: 13px;
+  --ds-text-md: 14px;
+  --ds-text-lg: 16px;
+  --ds-text-xl: 20px;
+  --ds-weight-regular: 400;
+  --ds-weight-medium: 500;
+  --ds-weight-semibold: 600;
+  --ds-leading-tight: 1.25;
+  --ds-leading-normal: 1.5;
+
+  /* Space — 4px grid */
+  --ds-space-1: 4px;
+  --ds-space-2: 8px;
+  --ds-space-3: 12px;
+  --ds-space-4: 16px;
+  --ds-space-5: 20px;
+  --ds-space-6: 24px;
+  --ds-space-8: 32px;
+
+  /* Shape */
+  --ds-radius-sm: 6px;
+  --ds-radius-md: 8px;
+  --ds-radius-lg: 12px;
+  --ds-radius-full: 999px;
+
+  /* Elevation — borders first; shadows only for things that float */
+  --ds-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --ds-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --ds-shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.14);
+
+  /* Focus + motion */
+  --ds-focus-ring: 0 0 0 2px var(--ds-white), 0 0 0 4px var(--ds-brand);
+  --ds-duration-fast: 120ms;
+  --ds-duration: 200ms;
+  --ds-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Control sizes */
+  --ds-control-sm: 28px;
+  --ds-control-md: 32px;
+  --ds-control-lg: 40px;
+}
+/* ds-tokens:end */
+
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
 body.ss-panel-page {
@@ -7,34 +102,35 @@ body.ss-panel-page {
 }
 
 .ss-panel-wrapper {
-  --ss-bg: #ffffff;
-  --ss-surface: #ffffff;
-  --ss-surface-soft: #f8fafc;
-  --ss-surface-muted: #f1f5f9;
-  --ss-border: #e2e8f0;
-  --ss-border-strong: #e2e8f0;
-  --ss-text: #0f172a;
-  --ss-muted: #64748b;
-  --ss-subtle: #94a3b8;
-  --ss-blue: #2563eb;
-  --ss-blue-strong: #1d4ed8;
-  --ss-blue-soft: #eff6ff;
-  --ss-green: #059669;
-  --ss-green-strong: #047857;
-  --ss-green-soft: #ecfdf5;
-  --ss-orange: #ea580c;
-  --ss-orange-soft: #fff7ed;
-  --ss-amber: #d97706;
-  --ss-amber-soft: #fffbeb;
-  --ss-danger: #dc2626;
-  --ss-danger-soft: #fef2f2;
-  --ss-slate: #334155;
-  --ss-teal: #0d9488;
-  --ss-radius: 10px;
-  --ss-control: 36px;
-  --ss-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.04);
-  --ss-shadow-sticky: 0 -1px 12px rgba(0, 0, 0, 0.06);
-  --ss-shadow-float: 0 20px 60px rgba(0, 0, 0, 0.12);
+  /* Re-pointed at the shared design tokens (--ds-*). */
+  --ss-bg: var(--ds-bg);
+  --ss-surface: var(--ds-bg);
+  --ss-surface-soft: var(--ds-bg-subtle);
+  --ss-surface-muted: var(--ds-bg-muted);
+  --ss-border: var(--ds-border);
+  --ss-border-strong: var(--ds-border-strong);
+  --ss-text: var(--ds-text);
+  --ss-muted: var(--ds-text-muted);
+  --ss-subtle: var(--ds-n-400);
+  --ss-blue: var(--ds-brand);
+  --ss-blue-strong: var(--ds-brand-hover);
+  --ss-blue-soft: var(--ds-brand-soft);
+  --ss-green: var(--ds-success);
+  --ss-green-strong: var(--ds-success);
+  --ss-green-soft: var(--ds-success-soft);
+  --ss-orange: var(--ds-warning);
+  --ss-orange-soft: var(--ds-warning-soft);
+  --ss-amber: var(--ds-warning);
+  --ss-amber-soft: var(--ds-warning-soft);
+  --ss-danger: var(--ds-danger);
+  --ss-danger-soft: var(--ds-danger-soft);
+  --ss-slate: var(--ds-n-700);
+  --ss-teal: var(--ds-success);
+  --ss-radius: var(--ds-radius-md);
+  --ss-control: var(--ds-control-md);
+  --ss-shadow-card: var(--ds-shadow-sm);
+  --ss-shadow-sticky: 0 -1px 0 var(--ds-border);
+  --ss-shadow-float: var(--ds-shadow-lg);
   --ss-panel-width: 100%;
   --ss-panel-height: auto;
   --ss-panel-top: 0;
@@ -68,8 +164,8 @@ body.ss-panel-page {
   overflow-x: hidden;
   padding: 0;
   color: var(--ss-text);
-  font-family: 'Inter', 'Segoe UI', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: 13.5px;
+  font-family: var(--ds-font);
+  font-size: var(--ds-text-sm);
   line-height: 1.5;
   letter-spacing: -0.01em;
   background: var(--ss-bg);
@@ -1671,25 +1767,26 @@ body.ss-dark-mode .ss-panel-wrapper .ss-scrape-overlay {
    EXTENDED EDITOR (.ssx) — reference layout, self-contained light theme
    ════════════════════════════════════════════════════════════ */
 .ssx {
-  --x-bg: #ffffff;
-  --x-card: #ffffff;
-  --x-border: #e2e8f0;
-  --x-border-hover: #cbd5e1;
-  --x-text: #0f172a;
-  --x-muted: #475569;
-  --x-primary: #3b82f6;
-  --x-primary-hover: #2563eb;
-  --x-primary-ring: rgba(59, 130, 246, 0.05);
-  --x-green: #10b981;
-  --x-green-text: #059669;
-  --x-green-soft: #ecfdf5;
-  --x-amber: #f59e0b;
-  --x-violet: #6366f1;
-  --x-orange: #f97316;
-  --x-radius: 0px;
+  /* Re-pointed at the shared design tokens (--ds-*). */
+  --x-bg: var(--ds-bg);
+  --x-card: var(--ds-bg);
+  --x-border: var(--ds-border);
+  --x-border-hover: var(--ds-border-strong);
+  --x-text: var(--ds-text);
+  --x-muted: var(--ds-text-secondary);
+  --x-primary: var(--ds-brand);
+  --x-primary-hover: var(--ds-brand-hover);
+  --x-primary-ring: color-mix(in srgb, var(--ds-brand) 16%, transparent);
+  --x-green: var(--ds-success);
+  --x-green-text: var(--ds-success);
+  --x-green-soft: var(--ds-success-soft);
+  --x-amber: var(--ds-warning);
+  --x-violet: var(--ds-brand);
+  --x-orange: var(--ds-warning);
+  --x-radius: var(--ds-radius-md);
   --x-shadow-card: none;
   --x-shadow-card-hover: none;
-  --x-font: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --x-font: var(--ds-font);
 
   display: none;
   background: var(--x-bg);
@@ -3190,3 +3287,188 @@ body.ss-panel-page {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
+
+/* ════════════════════════════════════════════════════════════════════════
+   Full editor — inline validation + responsive layout
+   The editor lives inside .ss-panel-shell (container-type: inline-size), so
+   these are CONTAINER queries: the layout follows the width the panel
+   actually has on the host page, not the browser viewport.
+   ════════════════════════════════════════════════════════════════════════ */
+
+.ssx-inline-alert {
+  margin: 12px 20px 0;
+  padding: 10px 14px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ssx-inline-alert strong { display: block; font-weight: 700; }
+.ssx-inline-alert ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; }
+.ssx-inline-alert li { margin: 2px 0; }
+
+.ssx .ssx-field-error,
+.ssx input.ssx-readout-input.ssx-field-error {
+  border-color: #dc2626 !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14) !important;
+}
+.ssx .ssx-row-error > td { background: #fef2f2; }
+
+.ssx-field-hint {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #b45309;
+  overflow-wrap: anywhere;
+}
+
+/* Long product titles: two lines instead of a hard one-line cut. */
+.ssx-head-title { -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.ssx-single-grid > .ssx-field,
+.ssx-stats > * { min-width: 0; }
+.ssx .ssx-readout,
+.ssx input.ssx-readout-input { max-width: 100%; }
+
+@container (max-width: 960px) {
+  .ssx-single-grid,
+  .ssx-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@container (max-width: 720px) {
+  .ssx-topbar { padding: 12px 14px; gap: 10px; }
+  .ssx-topbar-left { flex: 1 1 100%; }
+  .ssx-topbar-right { width: 100%; justify-content: flex-start; gap: 8px; }
+  .ssx-topbar-right > #ssx-upload-top,
+  .ssx-topbar-right > .ssx-upload-group { margin-left: auto; }
+
+  /* Title and description stack; the vertical divider becomes a rule. */
+  .ssx .ssx-ai-block { grid-template-columns: minmax(0, 1fr); padding: 6px 14px; }
+  .ssx-ai-divider-wrap { width: 100%; height: 12px; }
+  .ssx-ai-divider { width: 100%; height: 1px; top: 50%; left: 0; transform: translateY(-50%); }
+
+  .ssx-two-col { grid-template-columns: minmax(0, 1fr); padding: 0 14px; }
+  .ssx-single-grid,
+  .ssx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .ssx-stats { padding: 0 14px; }
+  .ssx-inline-alert { margin: 10px 14px 0; }
+
+  .ssx-var-head { flex-direction: column; align-items: stretch; }
+  .ssx-var-toolbar { flex-wrap: wrap; }
+  .ssx-var-toolbar .ssx-search-wrap { flex: 1 1 100%; }
+  /* The variations table already collapses to cards at narrow widths (rules
+     above) — it must NOT get a min-width here or the cards overflow. */
+}
+
+@container (max-width: 460px) {
+  .ssx-topbar-right > * { flex: 1 1 auto; }
+  .ssx-topbar-right .ssx-mode-seg { flex: 1 1 100%; }
+  .ssx-topbar-right .ssx-mode-seg .ssx-mode-btn { flex: 1 1 0; justify-content: center; }
+  .ssx-single-grid,
+  .ssx-stats { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The description "Copy" button is absolutely positioned; a narrow-container
+   rule elsewhere stretched it across the text. Keep it a compact corner chip. */
+.ssx .ssx-mount > #copy-description-btn {
+  width: auto !important;
+  left: auto;
+  right: 0;
+  max-width: max-content;
+}
+@container (max-width: 460px) {
+  .ssx .ssx-mount > #copy-description-btn { padding: 4px 8px; font-size: 11px; }
+}
+
+/* Keep description text clear of the corner Copy chip at every width. */
+.ssx .ssx-mount > #description-preview { padding-right: 78px; }
+
+
+/* ════════════════════════════════════════════════════════════════════════
+   Design-system layer for the full editor — tokens only (--ds-*).
+   ════════════════════════════════════════════════════════════════════════ */
+
+.ss-panel-wrapper { -webkit-font-smoothing: antialiased; }
+.ssx, .ssx button, .ssx input, .ssx select, .ssx textarea { font-family: var(--ds-font); }
+
+/* Focus: visible on keyboard, quiet on mouse. */
+.ss-panel-wrapper :focus { outline: none; }
+.ss-panel-wrapper :focus-visible { outline: none; box-shadow: var(--ds-focus-ring); border-radius: var(--ds-radius-sm); }
+.ssx input:focus-visible, .ssx textarea:focus-visible, .ssx select:focus-visible,
+.ssx [contenteditable="true"]:focus-visible {
+  border-color: var(--ds-brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ds-brand) 18%, transparent);
+}
+
+/* Buttons: one shape, one height scale, flat fills. */
+.ssx .ssx-btn {
+  min-height: var(--ds-control-md);
+  border-radius: var(--ds-radius-sm);
+  font-size: var(--ds-text-sm);
+  font-weight: var(--ds-weight-medium);
+  box-shadow: none;
+  transition: background-color var(--ds-duration-fast) var(--ds-ease),
+              border-color var(--ds-duration-fast) var(--ds-ease),
+              color var(--ds-duration-fast) var(--ds-ease);
+}
+.ssx .ssx-btn-primary { background: var(--ds-brand); background-image: none; border-color: var(--ds-brand); color: var(--ds-on-brand); min-height: var(--ds-control-lg); font-weight: var(--ds-weight-semibold); }
+.ssx .ssx-btn-primary:hover { background: var(--ds-brand-hover); border-color: var(--ds-brand-hover); }
+.ssx .ssx-btn-primary:active { background: var(--ds-brand-active); }
+.ssx .ssx-btn-outline { background: var(--ds-bg); border: 1px solid var(--ds-border-strong); color: var(--ds-text-secondary); }
+.ssx .ssx-btn-outline:hover { background: var(--ds-bg-muted); color: var(--ds-text); }
+.ssx .ssx-btn:disabled { background: var(--ds-bg-muted); border-color: var(--ds-border); color: var(--ds-n-400); cursor: not-allowed; }
+
+/* "AI" actions are ordinary secondary actions with a sparkle icon — no
+   gradient, no glow, no special colour. */
+.ssx .ssx-btn-ai {
+  background: var(--ds-brand-soft);
+  background-image: none;
+  border: 1px solid var(--ds-brand-border);
+  color: var(--ds-brand-hover);
+  border-radius: var(--ds-radius-sm);
+  box-shadow: none;
+}
+.ssx .ssx-btn-ai:hover { background: #dbeafe; }
+.ssx .ssx-btn svg, .ssx .ssx-btn-ai svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.ssx .ssx-ai-tag { background: var(--ds-bg-muted); color: var(--ds-text-muted); border-radius: var(--ds-radius-sm); font-weight: var(--ds-weight-medium); }
+
+/* Labels and data. */
+.ssx .ssx-field label { font-size: var(--ds-text-2xs); font-weight: var(--ds-weight-medium); color: var(--ds-text-muted); letter-spacing: 0.04em; }
+.ssx .ssx-readout, .ssx input.ssx-readout-input, .ssx .ssx-table td { font-variant-numeric: tabular-nums; }
+.ssx .ssx-card-title { font-size: var(--ds-text-md); font-weight: var(--ds-weight-semibold); color: var(--ds-text); }
+.ssx .ssx-head-title { font-size: var(--ds-text-lg); font-weight: var(--ds-weight-semibold); }
+
+/* Title character counter states (set by SSTitleQuality). */
+.ssx .ssx-count-ok { color: var(--ds-success); }
+.ssx .ssx-count-warn { color: var(--ds-warning); }
+.ssx .ssx-count-over { color: var(--ds-danger); font-weight: var(--ds-weight-semibold); }
+.ssx .ssx-title-tips { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.ssx .ssx-title-tips li { font-size: var(--ds-text-2xs); line-height: 1.4; color: var(--ds-warning); overflow-wrap: anywhere; }
+.ssx .ssx-title-tips li.is-block { color: var(--ds-danger); }
+
+/* Inline alert + field errors use the semantic tokens. */
+.ssx-inline-alert { border-color: var(--ds-danger-border); background: var(--ds-danger-soft); color: var(--ds-danger); border-radius: var(--ds-radius-md); font-size: var(--ds-text-xs); }
+.ssx-field-hint { color: var(--ds-warning); font-size: var(--ds-text-2xs); }
+.ssx .ssx-field-error, .ssx input.ssx-readout-input.ssx-field-error { border-color: var(--ds-danger) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ds-danger) 16%, transparent) !important; }
+.ssx .ssx-row-error > td { background: var(--ds-danger-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ss-panel-wrapper *, .ss-panel-wrapper *::before, .ss-panel-wrapper *::after {
+    animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important;
+  }
+}
+
+/* Busy indicator for AI actions: a plain ring spinner (was a spinning glyph). */
+.ssx .ssx-ai-fast-spin {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: ssx-ring-spin 0.8s linear infinite;
+  vertical-align: -2px;
+}
+@keyframes ssx-ring-spin { to { transform: rotate(360deg); } }

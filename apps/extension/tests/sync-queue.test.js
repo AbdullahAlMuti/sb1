@@ -54,7 +54,7 @@ describe('SSSyncQueue — pure logic', () => {
 
   test('success and non-retryable failures leave the queue', () => {
     const Q = core();
-    let q = Q.enqueue([], PAYLOAD, T0);
+    const q = Q.enqueue([], PAYLOAD, T0);
     assert.equal(Q.afterAttempt(q, q[0].id, { success: true }, T0).length, 0);
     assert.equal(Q.afterAttempt(q, q[0].id, { success: false, status: 402 }, T0).length, 0);
   });

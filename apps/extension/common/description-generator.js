@@ -661,15 +661,17 @@ const DescriptionGenerator = (() => {
 
   async function getSelectedListingTemplate() {
     return new Promise((resolve) => {
-      chrome.storage.local.get(['selectedListingTemplateId'], (result) => {
+      chrome.storage.local.get(['selectedListingTemplateId', 'listingTemplates'], (result) => {
         const id = result.selectedListingTemplateId;
         if (!id) {
           // Backward compatibility: default to no template (raw description) if never chosen
           resolve(null);
           return;
         }
-        const template = LISTING_TEMPLATES.find(t => t.id === id);
-        resolve(template || null);
+        // The admin's templates, default first; the built-in copy until they have arrived.
+        const saved = result.listingTemplates || [];
+        const chosen = saved.find(t => t.id === id) || saved[0];
+        resolve(chosen ? { id: chosen.id, htmlContent: chosen.html } : LISTING_TEMPLATES.find(t => t.id === id) || null);
       });
     });
   }

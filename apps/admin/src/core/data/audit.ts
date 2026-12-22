@@ -52,6 +52,6 @@ export async function fetchAudit({ userId, search, page, pageSize }: AuditQuery)
     createdAt: r.created_at,
   }));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const fromEdits: AuditEntry[] = e.data.map((r: any) => ({ id: r.id, action: r.action, reason: r.reason, customerId: r.target_user_id, createdAt: r.created_at }));
+  const fromEdits: AuditEntry[] = e.data.map((r: any) => ({ id: r.id, action: r.action, reason: r.reason, customerId: r.action === "customer_deleted" ? null : r.target_user_id, createdAt: r.created_at }));
   return { rows: mergeAudit(fromUsers, fromEdits, page, pageSize), total: (u.count ?? 0) + (e.count ?? 0) };
 }

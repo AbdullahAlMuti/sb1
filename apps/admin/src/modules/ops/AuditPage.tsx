@@ -31,7 +31,7 @@ export default function AuditPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Audit log" description="Every admin action. Nothing here can be changed." />
+      <PageHeader title="Settings" description="Every admin action, newest first. Nothing here can be changed." />
       <section className={cardClass}>
         <div className="border-b border-border px-4">
           <SearchBox value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Search action" />

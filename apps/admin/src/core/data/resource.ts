@@ -138,9 +138,9 @@ export interface AdminActionLog {
 /**
  * Write an admin audit entry for a direct table mutation (RPC-based mutations
  * audit themselves). Best-effort: a logging failure must never roll back the
- * operator's action, but it is surfaced to the console for follow-up.
+ * operator's action. Returns whether the entry was written.
  */
-export async function logAdminAction(entry: AdminActionLog): Promise<void> {
+export async function logAdminAction(entry: AdminActionLog): Promise<boolean> {
   try {
     await rpc("log_admin_action", {
       p_target_user_id: entry.targetUserId ?? null,
@@ -152,7 +152,9 @@ export async function logAdminAction(entry: AdminActionLog): Promise<void> {
       p_reason: entry.reason ?? null,
       p_metadata: null,
     });
+    return true;
   } catch (err) {
     console.warn("[admin audit] failed to log action", entry.action, err);
+    return false;
   }
 }

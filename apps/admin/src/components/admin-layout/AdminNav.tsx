@@ -14,6 +14,7 @@ import { cn } from "@repo/ui/lib/utils";
 import { useTheme } from "@repo/ui/theme/useTheme";
 import { navItems } from "@/app/routes";
 import { useAdminIdentity } from "@/core/auth/useAdminIdentity";
+import { AdminSearch } from "@/core/search/SearchDialog";
 
 function AccountMenu() {
   const identity = useAdminIdentity();
@@ -44,6 +45,8 @@ function AccountMenu() {
 export function AdminNav() {
   const { pathname } = useLocation();
   const queryClient = useQueryClient();
+  // The longest match: /ebay/menu is "Pages", not also "Orders" at /ebay.
+  const current = pathname === "/" ? "overview" : navItems.map((n) => n.path).filter((p) => `${pathname}/`.startsWith(`/${p}/`)).sort((x, y) => y.length - x.length)[0];
 
   return (
     <header className="sticky top-0 z-30 flex items-center gap-1 border-b border-border bg-background px-2 md:fixed md:inset-y-0 md:left-0 md:w-52 md:flex-col md:items-stretch md:border-b-0 md:border-r md:px-2.5 md:py-3">
@@ -51,15 +54,17 @@ export function AdminNav() {
         <img src="/logo.png" alt="" className="h-6 w-6 object-contain" />
         SellerSuit
       </Link>
+      <AdminSearch />
       <nav aria-label="Main" className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto py-1.5 [scrollbar-width:none] md:flex-col md:py-0">
         {navItems.map(({ path, label, group, preload }, i) => {
-          const active = pathname === `/${path}` || pathname.startsWith(`/${path}/`) || (path === "overview" && pathname === "/");
+          const active = path === current;
           const warm = () => preload(queryClient);
           return (
             <Fragment key={path}>
               {group && group !== navItems[i - 1]?.group && (
                 <span className="flex h-10 shrink-0 items-center border-l border-border pl-3 pr-1 text-xs text-muted-foreground md:mt-4 md:h-7 md:border-l-0 md:px-2.5">{group}</span>
               )}
+              {!group && navItems[i - 1]?.group && <span aria-hidden className="mx-2 h-5 shrink-0 self-center border-l border-border md:mx-0 md:h-4 md:border-l-0" />}
               <Link
                 aria-label={group ? `${group} ${label.toLowerCase()}` : undefined}
                 to={`/${path}`}

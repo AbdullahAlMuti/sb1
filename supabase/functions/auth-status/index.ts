@@ -38,6 +38,11 @@ Deno.serve(async (req) => {
       console.error('[auth-status] Profile error:', profileError);
     }
 
+    const { data: listingTemplates, error: templatesError } = await supabase.rpc('listing_templates_for', { p_user_id: userId });
+    if (templatesError) {
+      console.error('[auth-status] Templates error:', templatesError);
+    }
+
     const planName = profile?.plans?.name || 'none';
     const planDisplayName = profile?.plans?.display_name || 'No Plan';
 
@@ -55,6 +60,8 @@ Deno.serve(async (req) => {
         max_auto_orders: profile?.plans?.max_auto_orders || 0,
         is_active: profile?.is_active ?? true,
         selectedListingTemplateId: (profile?.settings as any)?.selected_listing_template_id || 'default-professional',
+        // Missing when they can't be read; the extension then keeps the ones it has.
+        ...(listingTemplates ? { listingTemplates } : {}),
       }
     };
 

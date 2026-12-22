@@ -49,7 +49,6 @@ export const extensionFiles = [
   'content_scripts/image_editor.js',
   'content_scripts/walmart_injector.js',
   'content_scripts/ebay_prelist.js',
-  'content_scripts/ebay_orders_sync_trigger.js',
   'content_scripts/ebay_order_detail_scraper.js',
   'content_scripts/amazon_fulfiller.js',
   

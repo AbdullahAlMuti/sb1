@@ -158,6 +158,7 @@ export interface PricingTier {
   bestFor: string;
   priceMonthly: number;
   priceYearly: number;
+  limits?: { listings: number; orders: number | null; aiCredits: number };
   /** One-time tiers (e.g. the $1 trial) ignore the monthly/yearly toggle. */
   oneTime?: boolean;
   priceNote?: string;

@@ -28,6 +28,30 @@ const AuthHelper = (() => {
     data ? console.log(logMessage, data) : console.log(logMessage);
   }
 
+  const SUPPLIER_NAMES = { amazon: 'Amazon', walmart: 'Walmart', aliexpress: 'AliExpress' };
+
+  /** Is version `a` older than `b`? "1.10.0" is newer than "1.9.0". */
+  function isOlder(a, b) {
+    const x = String(a).split('.').map(Number);
+    const y = String(b).split('.').map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      const diff = (x[i] || 0) - (y[i] || 0);
+      if (diff !== 0) return diff < 0;
+    }
+    return false;
+  }
+
+  /** Why uploads are stopped, ready to show: for everything, or per supplier. */
+  function uploadStopFrom(config, version) {
+    const old = config.minimum_extension_version && isOlder(version, config.minimum_extension_version);
+    return {
+      all: old ? 'This version of SellerSuit is too old to list. Open chrome://extensions, turn on Developer mode, press Update, then try again.' : null,
+      suppliers: Object.fromEntries((config.paused_suppliers || []).map((key) => [
+        key, `Listing from ${SUPPLIER_NAMES[key] || key} is paused for the moment. Please try again later.`,
+      ])),
+    };
+  }
+
   /**
    * Safe fetching of feature flags
    */
@@ -67,6 +91,7 @@ const AuthHelper = (() => {
         const data = await res.json();
         remoteConfigCache = { ...defaults, ...data };
         remoteConfigTimestamp = Date.now();
+        chrome.storage.local.set({ uploadStop: uploadStopFrom(data, chrome.runtime.getManifest().version) });
         return remoteConfigCache;
       }
     } catch (e) {
@@ -334,7 +359,9 @@ const AuthHelper = (() => {
           return {
             data: null,
             error: clipped || 'Rate limit exceeded. Please try again in a moment.',
-            status: response.status
+            status: response.status,
+            // Seconds the server asked us to wait (used by the sync retry queue).
+            retryAfter: Number(response.headers.get('Retry-After')) || null
           };
         }
 
@@ -521,6 +548,7 @@ const AuthHelper = (() => {
           userCredits: result.user.credits,
           userEmail: result.user.email,
           selectedListingTemplateId: result.user.selectedListingTemplateId || 'default-professional',
+          ...(Array.isArray(result.user.listingTemplates) ? { listingTemplates: result.user.listingTemplates } : {}),
           authTimestamp: Date.now()
         });
 
@@ -570,6 +598,7 @@ const AuthHelper = (() => {
   // Public API
   return {
     getRemoteConfig,
+    uploadStopFrom,
     createLegacyBackupIfNeeded,
     setNewAuthSession,
     clearNewAuthSession,

@@ -11,73 +11,8 @@
         console.log(`[eBay Scraper V3] ${msg}`, data || '');
     }
 
-    // --- UI Notifications ---
-    let progressNotification = null;
-
-    function showProgressNotification(message) {
-        if (!progressNotification) {
-            progressNotification = document.createElement('div');
-            progressNotification.style.cssText = `
-                position: fixed; top: 20px; right: 20px;
-                background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-                color: white; padding: 16px 20px; border-radius: 12px;
-                box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3); z-index: 999999;
-                font-family: sans-serif; font-size: 14px; font-weight: 500;
-                display: flex; align-items: center; gap: 10px;
-            `;
-            document.body.appendChild(progressNotification);
-        }
-        progressNotification.innerHTML = `
-            <svg style="animation: spin 1s linear infinite;" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>
-            <span>${message}</span>
-            <style>@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }</style>
-        `;
-    }
-
-    function hideProgressNotification() {
-        if (progressNotification) {
-            progressNotification.remove();
-            progressNotification = null;
-        }
-    }
-
-    function showSuccessNotification(message) {
-        hideProgressNotification();
-        const notification = document.createElement('div');
-        notification.style.cssText = `
-            position: fixed; top: 20px; right: 20px;
-            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-            color: white; padding: 16px 20px; border-radius: 12px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3); z-index: 999999;
-            font-family: sans-serif; font-size: 14px; font-weight: 500;
-        `;
-        notification.innerHTML = `✅ ${message}`;
-        document.body.appendChild(notification);
-        setTimeout(() => {
-            notification.style.transition = 'opacity 0.3s ease';
-            notification.style.opacity = '0';
-            setTimeout(() => notification.remove(), 300);
-        }, 4000);
-    }
-
-    function showErrorNotification(message) {
-        hideProgressNotification();
-        const notification = document.createElement('div');
-        notification.style.cssText = `
-            position: fixed; top: 20px; right: 20px;
-            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
-            color: white; padding: 16px 20px; border-radius: 12px;
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3); z-index: 999999;
-            font-family: sans-serif; font-size: 14px; font-weight: 500;
-        `;
-        notification.innerHTML = `❌ ${message}`;
-        document.body.appendChild(notification);
-        setTimeout(() => {
-            notification.style.transition = 'opacity 0.3s ease';
-            notification.style.opacity = '0';
-            setTimeout(() => notification.remove(), 300);
-        }, 5000);
-    }
+    // Messages show in the SellerSuit button on this page (order_sync_control.js).
+    const say = (text, look) => window.SSOrderSyncControl?.note(text, look);
 
     // --- Data Extraction ---
     function safeParseFloat(text) {
@@ -107,7 +42,7 @@
             orderId: urlParams.get('orderid'),
             datePaid: null,
             image: null,
-            quantity: 1,
+            quantity: null, // unknown until read: a guess would overwrite the real one
             sku: null,
             shipping: 0,
             transaction: null,
@@ -171,14 +106,15 @@
     async function sendToDashboard(orderData) {
         if (!orderData || !orderData.orderId) return;
 
-        showProgressNotification(`Syncing ${orderData.orderId} to dashboard...`);
-
+        const paid = new Date(orderData.datePaid || NaN);
+        const datePaid = Number.isNaN(paid.getTime()) ? null : paid.toISOString();
         const payload = {
             orders: [{
                 ebay_order_id: orderData.orderId,
                 sales_record_number: orderData.salesRecordNumber,
-                order_date: orderData.datePaid ? new Date(orderData.datePaid).toISOString() : new Date().toISOString(),
-                date_paid: orderData.datePaid ? new Date(orderData.datePaid).toISOString() : null,
+                // No date on the page: leave it out, or the sync would move the order to today.
+                order_date: datePaid,
+                date_paid: datePaid,
                 item_image_url: orderData.image,
                 quantity: orderData.quantity,
                 custom_label: orderData.sku,
@@ -194,8 +130,7 @@
 
         chrome.runtime.sendMessage({ action: 'sync_ebay_orders', payload }, (response) => {
             if (response?.ok) {
-                const amount = orderData.addFee !== null ? `$${orderData.addFee.toFixed(2)}` : 'data';
-                showSuccessNotification(`${orderData.orderId} (${amount}) sent precisely!`);
+                say('Order saved', 'done');
 
                 // Auto-close tab after 2 seconds
                 setTimeout(() => {
@@ -203,7 +138,7 @@
                     window.close();
                 }, 2000);
             } else {
-                showErrorNotification(`Sync failed: ${response?.error || 'Server Error'}`);
+                say('This order was not saved', 'alert');
             }
         });
     }
@@ -221,7 +156,6 @@
         // Random human-like delay (2-5 seconds)
         const delay = Math.floor(Math.random() * 3000) + 2000;
         log(`Waiting ${delay}ms to simulate human behavior...`);
-        showProgressNotification("Waiting for page data...");
         await new Promise(r => setTimeout(r, delay));
 
         // Try extraction with retries to handle slow-loading sections
@@ -238,7 +172,7 @@
             if (attempt < 3) await new Promise(r => setTimeout(r, 2000));
         }
 
-        showErrorNotification("Could not find earnings detail. Please refresh the page.");
+        say('This order was not saved', 'alert');
         isRunning = false;
     }
 

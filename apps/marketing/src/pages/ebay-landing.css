@@ -1,0 +1,314 @@
+.ss-site[data-platform="ebay"] .ss-hero:has(.eb-preview) {
+  background: linear-gradient(115deg, #fff 24%, #f3f8ff 75%, #e3efff);
+  padding-block: clamp(38px, 5vw, 78px);
+}
+.eb-preview {
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+  padding: 30px 0;
+  background: radial-gradient(#3372d433 1px, transparent 1.4px) 0 0/17px 17px;
+  border-radius: 60px;
+  text-align: left;
+}
+.eb-preview:before,
+.eb-preview:after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 9% 7%;
+  border-radius: 36px;
+  background: linear-gradient(135deg, #0839a4, #2465f5 50%, #74dbff);
+  transform: rotate(-7deg);
+}
+.eb-preview:after {
+  transform: rotate(7deg);
+  border: 1px solid #8bbaff80;
+  background: none;
+  z-index: -2;
+}
+.eb-sheet {
+  width: min(82%, 444px);
+  background: white;
+  border-radius: 23px;
+  box-shadow:
+    0 22px 54px #0a327329,
+    0 0 0 1px #0b429216;
+  padding: 24px 28px 18px;
+  color: #142445;
+}
+.eb-label,
+.eb-item,
+.eb-costs,
+.eb-totals,
+.eb-sheet a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.eb-label {
+  font-size: 15px;
+  font-weight: 600;
+}
+.eb-label svg,
+.eb-sheet a {
+  color: #1853d6;
+}
+.eb-label small,
+.eb-label b,
+.eb-label strong {
+  margin-left: auto;
+}
+.eb-label small {
+  background: #eef4ff;
+  color: #264e9d;
+  padding: 4px 10px;
+  border-radius: 30px;
+  font-size: 12px;
+}
+.eb-item {
+  border-block: 1px solid #e6edf8;
+  padding: 16px 0;
+  gap: 20px;
+  margin: 18px 0;
+}
+.eb-item img {
+  width: 86px;
+  height: 86px;
+  object-fit: contain;
+  border-radius: 14px;
+  background: #f2f6fb;
+  mix-blend-mode: multiply;
+}
+.eb-item strong {
+  font-size: 19px;
+  letter-spacing: -0.035em;
+}
+.eb-costs {
+  gap: 24px;
+  margin-top: 7px;
+  font-size: 13px;
+  color: #53617a;
+}
+.eb-costs b {
+  display: block;
+  font-size: 15px;
+  color: #142445;
+}
+.eb-label strong,
+.eb-totals strong {
+  font-size: 27px;
+  line-height: 1.18;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.eb-sheet input {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 44px;
+  border-block: 18px solid transparent;
+  background-clip: padding-box;
+  border-radius: 6px;
+  cursor: pointer;
+  margin: 1px 0 2px;
+}
+.eb-sheet input::-webkit-slider-thumb {
+  appearance: none;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  border: 4px solid white;
+  background: #1853d6;
+  box-shadow:
+    0 1px 7px #0520525c,
+    0 0 0 1px #1853d6;
+}
+.eb-sheet input::-moz-range-thumb {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 4px solid white;
+  background: #1853d6;
+  box-shadow: 0 1px 7px #0520525c;
+}
+.eb-fees {
+  font-size: 13px;
+  color: #53617a;
+  font-weight: 500;
+}
+.eb-totals {
+  background: #e1f8f2;
+  color: #045e4c;
+  padding: 16px 18px;
+  border-radius: 14px;
+  gap: 10%;
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 16px;
+}
+.eb-totals strong {
+  display: block;
+  margin-top: 4px;
+}
+.eb-totals svg {
+  margin-left: auto;
+}
+.eb-totals[data-loss="true"] {
+  color: #952423;
+  background: #fff0ee;
+}
+.eb-totals[data-loss="true"] svg {
+  transform: scaleY(-1);
+}
+.eb-sheet a {
+  font-size: 14px;
+  font-weight: 600;
+  justify-content: center;
+  margin-top: 15px;
+}
+.eb-sheet a:hover {
+  text-decoration: underline;
+}
+.ss-site[data-platform="ebay"]:has(.eb-preview) {
+  --ss-ink: #101f3e;
+  & .ss-primary {
+    background: #124dc7;
+  }
+  & .ss-primary:hover {
+    background: #0b399f;
+  }
+  & .ss-primary svg {
+    color: white;
+  }
+  & .ss-hero .ss-checks {
+    font-size: 14px;
+  }
+  & .flow-logos {
+    max-width: 806px;
+  }
+  & .ss-eyebrow,
+  & .ss-text,
+  & .ss-tour-body span,
+  & .ss-tour-body button[aria-pressed="true"] {
+    color: #174ebd;
+  }
+  & .ss-options button[aria-pressed="true"],
+  & .ss-lesson-list {
+    background: #102b5c;
+  }
+  & .ss-path-content,
+  & .ss-tour-body,
+  & .ss-report-zone {
+    background: #f3f7ff;
+  }
+  & .ss-sample {
+    background: linear-gradient(#fff, #e4efff);
+  }
+  & .ss-closing {
+    background: linear-gradient(125deg, #0b2148, #143fa2);
+  }
+  & .ss-tour-body .ss-playback {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  & .ss-playback button {
+    width: auto;
+    padding: 10px 20px;
+    background: #fff;
+    color: #174ebd;
+    justify-content: center;
+  }
+  & .ss-playback button:hover {
+    border-color: #174ebd;
+  }
+  & .ss-section,
+  & #dashboard {
+    scroll-margin-top: 128px;
+  }
+}
+@media (max-width: 950px) {
+  .eb-preview {
+    width: min(560px, 100%);
+    margin: auto;
+  }
+}
+@media (max-width: 560px) {
+  .eb-preview {
+    padding: 16px 0;
+  }
+  .eb-sheet {
+    width: 93%;
+    padding: 16px;
+    border-radius: 18px;
+  }
+  .eb-preview:before,
+  .eb-preview:after {
+    inset: 6% 3%;
+    transform: rotate(-3deg);
+  }
+  .eb-item {
+    gap: 12px;
+    margin: 14px 0;
+    padding: 12px 0;
+  }
+  .eb-item img {
+    width: 23%;
+    height: 68px;
+  }
+  .eb-item strong {
+    font-size: 16px;
+  }
+  .eb-costs {
+    gap: 16px;
+    font-size: 12px;
+  }
+  .eb-totals {
+    font-size: 12px;
+    padding: 12px;
+    gap: 14%;
+  }
+  .eb-totals svg {
+    display: none;
+  }
+  .eb-totals strong,
+  .eb-label strong {
+    font-size: 23px;
+  }
+  .ss-site[data-platform="ebay"] .ss-hero:has(.eb-preview) {
+    padding: 25px 0;
+  }
+  .ss-site[data-platform="ebay"]:has(.eb-preview) .ss-hero .ss-checks {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .eb-sheet {
+    animation: flow-enter 0.5s ease-out;
+  }
+  .eb-preview:before {
+    animation: eb-tilt 0.7s ease-out;
+  }
+  @keyframes eb-tilt {
+    from {
+      transform: rotate(0deg);
+    }
+  }
+}
+
+@media (min-width: 951px) and (max-width: 1140px) {
+  .eb-sheet {
+    padding-inline: 18px;
+  }
+  .eb-item {
+    gap: 12px;
+  }
+  .eb-item strong {
+    font-size: 16px;
+  }
+  .eb-totals svg {
+    display: none;
+  }
+}

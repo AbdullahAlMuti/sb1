@@ -77,7 +77,7 @@ export default function ShopifyMenuPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Shopify menu" description="Pages Shopify customers see in their side menu" />
+      <PageHeader title="Shopify pages" description="Pages Shopify customers see in their side menu" />
       <section className={cardClass}>
         <DataTable<MenuPage>
           columns={columns}
