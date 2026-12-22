@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { isLeftOut } from './package-files.js';
 
 const SRC_DIR = path.resolve('.');
 const DIST_DIR = path.resolve('./dist/extension-prod');
@@ -50,10 +51,6 @@ function copyFileSyncSafe(src, dest) {
 }
 
 function copyDir(src, dest) {
-  if (!fs.existsSync(dest)) {
-    fs.mkdirSync(dest, { recursive: true });
-  }
-
   const entries = fs.readdirSync(src, { withFileTypes: true });
 
   for (const entry of entries) {
@@ -67,6 +64,9 @@ function copyDir(src, dest) {
     if (entry.isDirectory()) {
       copyDir(srcPath, destPath);
     } else {
+      if (isLeftOut(path.relative(SRC_DIR, srcPath).replace(/\\/g, '/'))) continue;
+      // Made here, not up front, so a folder whose files are all left out is not created.
+      fs.mkdirSync(dest, { recursive: true });
       copyFileSyncSafe(srcPath, destPath);
     }
   }
@@ -104,15 +104,14 @@ fs.writeFileSync(bridgePath, bridgeContents);
 // isTrustedAuthSender() accepts localhost/127.0.0.1 bridge senders so daily
 // development works — but the store artifact must not trust local origins for
 // auth-sensitive actions (SYNC_TOKEN / LOGIN_SUCCESS / LOGOUT), and verify:prod
-// hard-fails on the literal strings. The check exists in the raw source file
-// AND baked into the vite background bundle, so both dist copies are rewritten.
+// hard-fails on the literal strings. Only the background bundle is shipped (the
+// raw background/ files are left out), so that is the one copy to rewrite.
 // Loud failure on a miss: if a refactor moves or renames the check, the build
 // must break here rather than silently ship local-host trust to the store.
 // Matches both the raw source shape (comment line + single quotes) and the
 // vite bundle shape (comment stripped, double quotes, tab indentation).
 const DEV_HOST_TRUST = /(?:[ \t]*\/\/ Dev only[^\n]*\n)?[ \t]*if \(host === ["']localhost["'] \|\| host === ["']127\.0\.0\.1["']\) return true;[ \t]*\r?\n/g;
 const ROUTER_FILES = [
-  path.join(DIST_DIR, 'background', 'message-router.js'),
   path.join(DIST_DIR, 'build', 'background.bundle.js'),
 ];
 for (const routerPath of ROUTER_FILES) {
@@ -137,7 +136,7 @@ for (const routerPath of ROUTER_FILES) {
   }
   fs.writeFileSync(routerPath, contents);
 }
-console.log('✅ Stripped dev-only localhost sender trust from message router (source + bundle).');
+console.log('✅ Stripped dev-only localhost sender trust from message router (bundle).');
 
 console.log(`✅ Production build ready in: ${DIST_DIR}`);
 
