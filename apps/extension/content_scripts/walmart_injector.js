@@ -1,4 +1,23 @@
-// ebay-snipping-extension/content_scripts/walmart_injector.js
+// walmart_injector.js — content script for Walmart product pages.
+//
+// Contents, in file order (search for the name in brackets):
+//   1. HTML cleaning                                 [_ssSanitizeHtml]
+//   2. Inserting the panel into the page             [injectUI]
+//   3. Product details: scraping and pop-up          [scrapeProductDetails]
+//   4. Finding full-size product images              [WalmartImageExtractor]
+//   5. Scraping the whole product                    [scrapeCompleteProductData]
+//   6. Progress overlay and pricing                  [showScrapeOverlay]
+//   7. Messages from the side panel and background   [extractImages]
+//   8. Title, watermark and image gallery            [scrapeAndDisplayImages]
+//   9. Panel buttons and fields                      [addEventListenersToPanel]
+//  10. Titles and downloading images                 [createTitleRowWithAnimation]
+//  11. Start-up                                      [initializeApp]
+//  12. Price calculator                              [openCalculator]
+//  13. Export, Google Sheets and SKUs                [getProductDataForExport]
+//  14. Restart when the address changes              [startExtension]
+//
+// common/panel-extended.js calls some of these functions by name, so the
+// top-level names in this file must not change.
 
 let uiInjected = false;
 
