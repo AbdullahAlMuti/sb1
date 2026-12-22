@@ -62,18 +62,20 @@ export function SellerPath({ platform }: { platform?: Platform }) {
       <p className="ss-eyebrow">Seller guide</p>
       <h2>What do you want to do?</h2>
       <div className="ss-options" role="group" aria-label="Seller type">
-        {routes.map(([label], i) => (
-          <button
-            key={label}
-            aria-pressed={choice === i}
-            onClick={() => {
-              choose(i);
-              track("seller_path_selected", { label });
-            }}
-          >
-            {label}
-          </button>
-        ))}
+        {routes.map(([label], i) =>
+          platform === "ebay" && i === 2 ? null : (
+            <button
+              key={label}
+              aria-pressed={choice === i}
+              onClick={() => {
+                choose(i);
+                track("seller_path_selected", { label });
+              }}
+            >
+              {label}
+            </button>
+          ),
+        )}
       </div>
       <div className="ss-path-content" aria-live="polite">
         <div>

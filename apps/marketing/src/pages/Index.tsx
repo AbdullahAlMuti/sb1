@@ -18,6 +18,8 @@ import "./selling.css";
 import "./platform-layout.css";
 import { LogoStrip, Workflow, ToolRail } from "@/components/SellingFlow";
 import "./selling-flow.css";
+import EbayPricePreview from "@/components/EbayPricePreview";
+import "./ebay-landing.css";
 
 import { platforms, type Platform } from "@/config/platforms";
 import { pages } from "@/config/landing.mjs";
@@ -50,6 +52,7 @@ export default function Index({ platform }: { platform?: Platform }) {
   }, [hash, platform]);
   const mode = platform ?? "home";
   const page = pages[mode];
+  const ebay = platform === "ebay";
   const upcoming = platform === "both" || platform === "shopify";
   useSeo({
     title: page.title,
@@ -122,10 +125,14 @@ export default function Index({ platform }: { platform?: Platform }) {
                 </div>
               )}
             </div>
-            <SellerVisual key={mode} platform={platform ?? "ebay"} />
+            {ebay ? (
+              <EbayPricePreview />
+            ) : (
+              <SellerVisual key={mode} platform={platform ?? "ebay"} />
+            )}
           </div>
         </section>
-        <LogoStrip />
+        <LogoStrip ebayOnly={ebay} />
         <Workflow key={"workflow-" + mode} platform={platform ?? "ebay"} />
         <SellerPath key={mode} platform={platform} />
         <Tour
@@ -159,7 +166,20 @@ export default function Index({ platform }: { platform?: Platform }) {
                   "No. These tools are in development. There is no charge to request an update.",
                 ],
               ]
-            : faq
+            : ebay
+              ? [
+                  [
+                    "What can I import?",
+                    "Use the Chrome extension on Amazon or Walmart to bring in product details. Review photos, options and pricing before publishing to eBay.",
+                  ],
+                  [
+                    "How is profit estimated?",
+                    "The example subtracts item cost, shipping and an illustrative fee from your price. Actual fees vary. Allow for ads, returns and taxes when pricing your products.",
+                  ],
+                  faq[2],
+                  faq[3],
+                ]
+              : faq
           ).map(([q, a]) => (
             <details key={q}>
               <summary>

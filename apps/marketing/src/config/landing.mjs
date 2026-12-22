@@ -9,7 +9,7 @@ export const pages = {
     title: "eBay listing software and order tracking | SellerSuit",
     headline: "List faster on eBay.",
     accent: "Know your margins.",
-    text: "Import products, check your profit and publish to eBay.",
+    text: "Import from Amazon or Walmart, set your price and track eBay orders in one place.",
   },
   shopify: {
     title: "Shopify product research preview | SellerSuit",

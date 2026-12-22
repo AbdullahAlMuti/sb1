@@ -53,6 +53,16 @@ try {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
+      const price = page.locator("#eb-price");
+      assert.equal(await price.count(), key === "ebay" ? 1 : 0);
+      if (key === "ebay") {
+        const result = page.locator(".eb-totals");
+        assert.match(await result.innerText(), /\$10\.24/);
+        await price.press("Home");
+        assert.match(await result.innerText(), /Estimated loss/);
+        await price.press("End");
+        assert.match(await result.innerText(), /Estimated profit/);
+      }
       const steps = page.locator(".flow-steps button");
       assert.equal(await page.locator("#workflow").count(), 1);
       await page.locator(".flow-steps").scrollIntoViewIfNeeded();

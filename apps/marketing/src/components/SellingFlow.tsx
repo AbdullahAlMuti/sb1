@@ -26,7 +26,13 @@ const brands = [
   ["ebay", "eBay", "Listings & orders"],
   ["shopify", "Shopify", "Research preview"],
 ];
-export function LogoStrip() {
+export function LogoStrip({ ebayOnly = false }: { ebayOnly?: boolean }) {
+  const shown = ebayOnly
+    ? brands.filter(
+        ([, name]) =>
+          name === "eBay" || name === "Amazon" || name === "Walmart",
+      )
+    : brands;
   const [paused, setPaused] = useState(false);
   return (
     <section className="flow-logos" aria-label="Platforms and product sources">
@@ -34,7 +40,7 @@ export function LogoStrip() {
         <div className="flow-track" data-paused={paused}>
           {[0, 1, 2].map((i) => (
             <ul key={i} aria-hidden={i > 0}>
-              {brands.map(([logo, name, role]) => (
+              {shown.map(([logo, name, role]) => (
                 <li key={name}>
                   <img
                     alt=""
