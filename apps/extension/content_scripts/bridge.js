@@ -240,23 +240,41 @@
             }
         }
 
-        // Trigger eBay Sync
-        if (data.type === 'TRIGGER_EBAY_SYNC') {
-            log('info', 'Triggering eBay sync...');
-            if (chrome?.runtime?.sendMessage) {
-                chrome.runtime.sendMessage({ action: 'trigger_ebay_sync' }, (resp) => {
-                    window.postMessage({
-                        type: 'SELLERSUIT_EBAY_SYNC_RESULT',
-                        success: resp?.ok || resp?.success || false,
-                        error: resp?.error || null
-                    }, window.location.origin);
+        // Order sync: run now, tell the extension the schedule changed, or ask how it stands.
+        const orderSync = {
+            TRIGGER_EBAY_SYNC: ['trigger_ebay_sync', 'SELLERSUIT_EBAY_SYNC_RESULT'],
+            SS_ORDER_SYNC_SCHEDULE_SAVED: ['ORDER_SYNC_SCHEDULE_SAVED', 'SS_ORDER_SYNC_STATUS'],
+            SS_GET_ORDER_SYNC_STATUS: ['GET_ORDER_SYNC_STATUS', 'SS_ORDER_SYNC_STATUS']
+        }[data.type];
+        if (orderSync) {
+            const [action, replyType] = orderSync;
+            const reply = (resp) => window.postMessage(
+                { ...resp, type: replyType, success: resp.ok === true }, window.location.origin);
+            try {
+                chrome.runtime.sendMessage({ action }, (resp) => {
+                    const lost = chrome.runtime.lastError || !resp;
+                    reply(lost ? { ok: false, error: 'The extension stopped before it could answer. Please try again.' } : resp);
                 });
-            } else {
-                window.postMessage({
-                    type: 'SELLERSUIT_EBAY_SYNC_RESULT',
-                    success: false,
-                    error: 'Extension runtime not available'
-                }, window.location.origin);
+            } catch (_) {
+                reply({ ok: false, error: 'The extension was updated. Refresh this page and try again.' });
+            }
+        }
+
+        // One-click "Add to eBay" for SellerSuit's own catalog products.
+        // 'received' is sent at once so the page can tell a missing or outdated
+        // extension (no answer) from one that is still working.
+        if (data.type === 'SS_ADD_CATALOG_PRODUCT') {
+            const report = (status, error = null) => window.postMessage(
+                { type: 'SS_CATALOG_PRODUCT_STATUS', requestId: data.requestId, status, error }, window.location.origin);
+            try {
+                chrome.runtime.sendMessage({ action: 'import_ebay', product: data.product }, (resp) => {
+                    const lost = chrome.runtime.lastError || !resp;
+                    if (resp?.success) report('opened');
+                    else report('failed', lost ? 'The extension stopped before it could answer. Please try again.' : resp.error);
+                });
+                report('received');
+            } catch (_) {
+                report('failed', 'The extension was updated. Refresh this page and try again.');
             }
         }
 
@@ -314,74 +332,6 @@
                         log('success', 'Fulfillment task sent to extension');
                     }
                 });
-            }
-        }
-
-        // Forward eBay order sync requests
-        if (data.type === 'TRIGGER_EBAY_ORDER_SYNC') {
-            log('info', 'eBay order sync requested from dashboard');
-
-            if (!chrome?.runtime?.sendMessage) {
-                window.postMessage({
-                    type: 'EBAY_ORDER_SYNC_RESULT',
-                    success: false,
-                    error: 'Extension not installed or not enabled. Please install the SellerSuit extension.'
-                }, window.location.origin);
-                return;
-            }
-
-            try {
-                chrome.runtime.sendMessage(
-                    { action: 'sync_ebay_orders' },
-                    (response) => {
-                        if (chrome.runtime.lastError) {
-                            const errorMsg = chrome.runtime.lastError.message;
-                            log('error', 'eBay sync request failed', { error: errorMsg });
-
-                            let userMessage = 'Failed to communicate with extension. Please refresh the page.';
-                            if (errorMsg.includes('Extension context invalidated')) {
-                                userMessage = 'Extension was updated. Please refresh the page and try again.';
-                            }
-
-                            window.postMessage({
-                                type: 'EBAY_ORDER_SYNC_RESULT',
-                                success: false,
-                                error: userMessage
-                            }, window.location.origin);
-                        } else if (response) {
-                            if (response.ok) {
-                                log('success', 'eBay order sync completed', { count: response.cache?.count });
-                                window.postMessage({
-                                    type: 'EBAY_ORDER_SYNC_RESULT',
-                                    success: true,
-                                    count: response.cache?.count || 0
-                                }, window.location.origin);
-                            } else {
-                                let errorMsg = response.error || 'Sync failed';
-
-                                if (errorMsg.includes('not logged in') || errorMsg.includes('Seller Hub')) {
-                                    errorMsg = 'Please log in to eBay in your browser first, then try again.';
-                                } else if (errorMsg.includes('CSRF') || errorMsg.includes('token')) {
-                                    errorMsg = 'eBay session expired. Please visit eBay.com and log in, then try again.';
-                                }
-
-                                log('warn', 'eBay sync returned error', { error: errorMsg });
-                                window.postMessage({
-                                    type: 'EBAY_ORDER_SYNC_RESULT',
-                                    success: false,
-                                    error: errorMsg
-                                }, window.location.origin);
-                            }
-                        }
-                    }
-                );
-            } catch (e) {
-                log('error', 'Failed to send sync message to extension', e);
-                window.postMessage({
-                    type: 'EBAY_ORDER_SYNC_RESULT',
-                    success: false,
-                    error: 'Failed to communicate with extension.'
-                }, window.location.origin);
             }
         }
 
@@ -503,9 +453,9 @@
      * Periodic token check
      */
     function startPeriodicSync() {
-        let lastToken = null;
+        let lastToken = extractTokenData()?.accessToken; // initialSync sends this one
 
-        setInterval(() => {
+        const check = () => {
             const tokenData = extractTokenData();
             const currentToken = tokenData?.accessToken;
 
@@ -514,7 +464,11 @@
                 syncTokenToExtension(tokenData);
                 lastToken = currentToken;
             }
-        }, 60000);
+        };
+        setInterval(check, 60000);
+        // The web app renews an expired sign-in as the page opens; pass it on straight away.
+        const early = setInterval(check, 1000);
+        setTimeout(() => clearInterval(early), 40000);
     }
 
     // Initialize

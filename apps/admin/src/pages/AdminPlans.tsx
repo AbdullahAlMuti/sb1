@@ -1,63 +1,38 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import {
-  Plus,
-  Edit2,
-  Check,
-  X,
-  DollarSign,
-  Sparkles,
-  Package,
-  ShoppingCart,
-  Users,
-  RefreshCw,
-  Archive,
-  List,
-  CreditCard,
-} from 'lucide-react';
+import { MoreHorizontal, RefreshCw } from 'lucide-react';
 import { supabase } from '@repo/api-client/supabase/client';
 import { Button } from '@repo/ui/components/ui/button';
 import { Input } from '@repo/ui/components/ui/input';
 import { Label } from '@repo/ui/components/ui/label';
-import { Badge } from '@repo/ui/components/ui/badge';
 import { Textarea } from '@repo/ui/components/ui/textarea';
 import { Switch } from '@repo/ui/components/ui/switch';
-import { Card, CardContent, CardHeader, CardTitle } from '@repo/ui/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@repo/ui/components/ui/dialog';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@repo/ui/components/ui/alert-dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@repo/ui/components/ui/dropdown-menu';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@repo/ui/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@repo/ui/components/ui/alert-dialog';
 import { toast } from 'sonner';
 import { useRealtimePlans } from '@repo/api-client/hooks/useRealtimeSync';
 import { useAuth } from '@repo/auth/hooks/useAuth';
+import { cardClass } from '@/core/ui/Card';
+import { DataTable, type Column } from '@/core/ui/DataTable';
+import { PageHeader } from '@/core/ui/PageHeader';
+import { StatusBadge } from '@/core/ui/StatusBadge';
 import { mutateAdminPlanConfig } from '../lib/adminPlanConfig';
 
-/* ─── Supabase Design Tokens ─── */
+/* Theme tokens, so inline styles follow light and dark. */
 const sb = {
-  primary: "#3ecf8e",
-  primaryDeep: "#24b47e",
-  ink: "#171717",
-  inkMute: "#707070",
-  canvas: "#ffffff",
-  canvasSoft: "#fafafa",
-  hairline: "#dfdfdf",
-  hairlineCool: "#ededed",
-  onPrimary: "#171717",
+  primary: "hsl(var(--primary))",
+  primaryDeep: "hsl(var(--foreground))",
+  ink: "hsl(var(--foreground))",
+  inkMute: "hsl(var(--muted-foreground))",
+  inkFaint: "hsl(var(--muted-foreground))",
+  canvas: "hsl(var(--card))",
+  canvasSoft: "hsl(var(--muted))",
+  canvasNight: "hsl(var(--muted))",
+  hairline: "hsl(var(--border))",
+  hairlineCool: "hsl(var(--border))",
+  onPrimary: "hsl(var(--primary-foreground))",
+  onDark: "hsl(var(--foreground))",
 } as const;
 
 interface Plan {
@@ -74,15 +49,10 @@ interface Plan {
   stripe_price_id_monthly: string | null;
   stripe_price_id_yearly: string | null;
   stripe_price_id_one_time: string | null;
-  feature_flags: Record<string, unknown>;
   sort_order: number;
   is_trial: boolean;
   is_popular: boolean;
   trial_duration_days: number;
-  auto_orders_enabled: boolean;
-  seo_enabled: boolean;
-  max_seo_titles: number;
-  max_seo_descriptions: number;
   order_reset_frequency: string;
   slug: string | null;
   short_description: string | null;
@@ -94,11 +64,8 @@ interface Plan {
   trial_requires_card: boolean;
   stripe_product_id: string | null;
   archived_at: string | null;
-}
-
-interface PlanStats {
-  planId: string;
-  userCount: number;
+  /** Accounts on this plan, paid or not. */
+  accounts: number;
 }
 
 interface PlanFormData {
@@ -106,23 +73,15 @@ interface PlanFormData {
   display_name: string;
   price_monthly: number;
   price_yearly: number;
-  credits_per_month: number;
-  max_listings: number;
-  max_auto_orders: number;
   features: string;
   is_active: boolean;
   stripe_price_id_monthly: string;
   stripe_price_id_yearly: string;
   stripe_price_id_one_time: string;
-  feature_flags: string;
   sort_order: number;
   is_trial: boolean;
   is_popular: boolean;
   trial_duration_days: number;
-  auto_orders_enabled: boolean;
-  seo_enabled: boolean;
-  max_seo_titles: number;
-  max_seo_descriptions: number;
   order_reset_frequency: string;
   slug: string;
   short_description: string;
@@ -138,7 +97,7 @@ interface PlanFormData {
 export default function AdminPlans() {
   const { user } = useAuth();
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [planStats, setPlanStats] = useState<PlanStats[]>([]);
+  const [failed, setFailed] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [editingPlan, setEditingPlan] = useState<Plan | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -160,7 +119,7 @@ export default function AdminPlans() {
     try {
       const { data, error } = await supabase
         .from('plans')
-        .select('*')
+        .select('*, user_plans(count)')
         .order('price_monthly', { ascending: true });
 
       if (error) throw error;
@@ -179,15 +138,10 @@ export default function AdminPlans() {
         stripe_price_id_monthly: p.stripe_price_id_monthly,
         stripe_price_id_yearly: p.stripe_price_id_yearly,
         stripe_price_id_one_time: (p as any).stripe_price_id_one_time ?? null,
-        feature_flags: (p as any).feature_flags ?? {},
         sort_order: (p as any).sort_order ?? 0,
         is_trial: (p as any).is_trial ?? false,
         is_popular: (p as any).is_popular ?? false,
         trial_duration_days: (p as any).trial_duration_days ?? 14,
-        auto_orders_enabled: (p as any).auto_orders_enabled ?? true,
-        seo_enabled: (p as any).seo_enabled ?? true,
-        max_seo_titles: (p as any).max_seo_titles ?? 0,
-        max_seo_descriptions: (p as any).max_seo_descriptions ?? 0,
         order_reset_frequency: (p as any).order_reset_frequency ?? 'monthly',
         slug: (p as any).slug ?? null,
         short_description: (p as any).short_description ?? null,
@@ -199,22 +153,14 @@ export default function AdminPlans() {
         trial_requires_card: (p as any).trial_requires_card ?? false,
         stripe_product_id: (p as any).stripe_product_id ?? null,
         archived_at: (p as any).archived_at ?? null,
+        accounts: (p as any).user_plans?.[0]?.count ?? 0,
       }));
 
       setPlans(mappedPlans);
-
-      const { data: profiles } = await supabase.from('profiles').select('plan_id');
-
-      if (profiles) {
-        const stats: PlanStats[] = mappedPlans.map(plan => ({
-          planId: plan.id,
-          userCount: profiles.filter(p => p.plan_id === plan.id).length
-        }));
-        setPlanStats(stats);
-      }
+      setFailed(false);
     } catch (error) {
       console.error('Error fetching plans:', error);
-      toast.error('Failed to fetch plans');
+      setFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -233,23 +179,15 @@ export default function AdminPlans() {
         display_name: formData.display_name,
         price_monthly: formData.price_monthly,
         price_yearly: formData.price_yearly,
-        credits_per_month: formData.credits_per_month,
-        max_listings: formData.max_listings,
-        max_auto_orders: formData.max_auto_orders,
         features: featuresArray,
         is_active: formData.is_active,
         stripe_price_id_monthly: formData.stripe_price_id_monthly || null,
         stripe_price_id_yearly: formData.stripe_price_id_yearly || null,
         stripe_price_id_one_time: formData.stripe_price_id_one_time || null,
-        feature_flags: (() => { try { return JSON.parse(formData.feature_flags || '{}'); } catch { return {}; } })(),
         sort_order: formData.sort_order,
         is_trial: formData.is_trial,
         is_popular: formData.is_popular,
         trial_duration_days: formData.trial_duration_days,
-        auto_orders_enabled: formData.auto_orders_enabled,
-        seo_enabled: formData.seo_enabled,
-        max_seo_titles: formData.max_seo_titles,
-        max_seo_descriptions: formData.max_seo_descriptions,
         order_reset_frequency: formData.order_reset_frequency,
         slug: formData.slug.trim() || null,
         short_description: formData.short_description.trim() || null,
@@ -333,36 +271,62 @@ export default function AdminPlans() {
     }
   };
 
-  const getUserCount = (planId: string) => planStats.find(s => s.planId === planId)?.userCount || 0;
-  const totalUsers = planStats.reduce((sum, s) => sum + s.userCount, 0);
-  const totalMRR = plans.reduce((sum, p) => sum + (p.price_monthly * getUserCount(p.id)), 0);
+  const limit = (n: number) => (n === -1 ? 'Unlimited' : n.toLocaleString('en-US'));
+  const columns: Column<Plan>[] = [
+    {
+      id: 'plan',
+      header: 'Plan',
+      cell: (p) => (
+        <div className="max-w-[180px] sm:max-w-[260px]">
+          <span className="block truncate font-medium">eBay {p.display_name}</span>
+          {p.short_description && <span className="block truncate text-xs text-muted-foreground" title={p.short_description}>{p.short_description}</span>}
+        </div>
+      ),
+    },
+    { id: 'monthly', header: 'Monthly', className: 'text-right tabular-nums', cell: (p) => `$${p.price_monthly}` },
+    { id: 'yearly', header: 'Yearly', from: 'lg', className: 'text-right tabular-nums', cell: (p) => (p.price_yearly ? `$${p.price_yearly}` : '–') },
+    { id: 'credits', header: 'Credits', from: 'lg', className: 'text-right tabular-nums', cell: (p) => limit(p.credits_per_month) },
+    { id: 'listings', header: 'Listings', from: 'lg', className: 'text-right tabular-nums', cell: (p) => limit(p.max_listings) },
+    { id: 'users', header: 'Accounts', from: 'sm', className: 'text-right tabular-nums', cell: (p) => p.accounts },
+    {
+      id: 'status',
+      header: 'Status',
+      from: 'sm',
+      cell: (p) =>
+        p.archived_at ? <StatusBadge value="Archived" /> : !p.is_active ? <StatusBadge value="Off" /> : p.is_public ? <StatusBadge value="On sale" tone="green" /> : <StatusBadge value="Hidden" />,
+    },
+    {
+      id: 'actions',
+      header: <span className="sr-only">Actions</span>,
+      cell: (p) => (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="h-9 w-9" aria-label={`Actions for ${p.display_name}`}><MoreHorizontal className="h-4 w-4" /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => { setEditingPlan(p); setIsDialogOpen(true); }}>Edit</DropdownMenuItem>
+            <DropdownMenuItem asChild><Link to="/plans/features">Features</Link></DropdownMenuItem>
+            <DropdownMenuItem asChild><Link to={`/plans/${p.id}/prices`}>Prices</Link></DropdownMenuItem>
+            {p.is_active
+              ? <DropdownMenuItem onClick={() => setDeletingPlan(p)}>Turn off</DropdownMenuItem>
+              : <DropdownMenuItem onClick={() => togglePlanStatus(p.id, p.is_active)}>Turn on</DropdownMenuItem>}
+            {!p.archived_at && <DropdownMenuItem onClick={() => setArchivingPlan(p)}>Archive</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ),
+    },
+  ];
 
   return (
-    <div className="space-y-6" style={{ fontFamily: "Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" }}>
-      {/* Manually rendered page header matching Extension redone layout */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
-        <div className="flex items-center gap-4">
-          <div style={{
-            width: 48, height: 48, borderRadius: 12,
-            background: sb.primary,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            boxShadow: "0 1px 3px rgba(0,0,0,0.06)",
-          }}>
-            <CreditCard style={{ width: 22, height: 22, color: sb.onPrimary }} />
-          </div>
-          <div>
-            <h1 style={{ fontSize: 24, fontWeight: 500, letterSpacing: -0.42, color: sb.ink }} className="tracking-tight">Plan Management</h1>
-            <p style={{ fontSize: 13, color: sb.inkMute }} className="mt-0.5">Configure pricing tiers and subscription features</p>
-          </div>
-        </div>
-        <Button
-          onClick={() => { setEditingPlan(null); setIsDialogOpen(true); }}
-          style={{ background: sb.primary, color: sb.onPrimary, borderRadius: 6, fontWeight: 500 }}
-          className="gap-1.5"
-        >
-          <Plus className="h-4 w-4" /> Add Plan
-        </Button>
-      </div>
+    <div className="space-y-4">
+      <PageHeader
+        title="Plans"
+        description="What customers can buy"
+        actions={<Button size="sm" className="h-9 text-[13px]" onClick={() => { setEditingPlan(null); setIsDialogOpen(true); }}>Add plan</Button>}
+      />
+      <section className={cardClass}>
+        <DataTable<Plan> columns={columns} rows={plans} rowKey={(p) => p.id} isLoading={isLoading} isError={failed} onRetry={fetchPlans} emptyTitle="No plans yet" />
+      </section>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" style={{ borderRadius: 12, borderColor: sb.hairline }}>
@@ -379,223 +343,19 @@ export default function AdminPlans() {
         </DialogContent>
       </Dialog>
 
-      {/* Stats row with manual cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {[
-          { title: "Total Plans", value: plans.length, icon: Package, color: sb.primary },
-          { title: "Subscribed Users", value: totalUsers, icon: Users, color: sb.primaryDeep },
-          { title: "Estimated MRR", value: `$${totalMRR.toFixed(2)}`, icon: DollarSign, color: "#ffdb13" },
-        ].map((stat, i) => {
-          const Icon = stat.icon;
-          return (
-            <div
-              key={i}
-              style={{
-                background: sb.canvas,
-                border: `1px solid ${sb.hairline}`,
-                borderRadius: 12,
-                padding: "20px 24px",
-                boxShadow: "0 1px 2px 0 rgb(0 0 0 / 0.05)",
-              }}
-              className="flex items-center justify-between"
-            >
-              <div>
-                <p style={{ fontSize: 13, color: sb.inkMute, margin: 0 }}>{stat.title}</p>
-                <p style={{ fontSize: 26, fontWeight: 600, color: sb.ink, margin: "4px 0 0 0" }}>{stat.value}</p>
-              </div>
-              <div style={{
-                width: 42, height: 42, borderRadius: 10,
-                background: sb.canvasSoft,
-                border: `1px solid ${sb.hairlineCool}`,
-                display: "flex", alignItems: "center", justifyItems: "center", justifyContent: "center"
-              }}>
-                <Icon style={{ width: 20, height: 20, color: stat.color }} />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Plans Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-        {isLoading ? (
-          <div className="col-span-full text-center py-12">
-            <RefreshCw className="h-8 w-8 animate-spin mx-auto" style={{ color: sb.primary }} />
-            <p style={{ color: sb.inkMute }} className="mt-2 text-sm">Loading plans...</p>
-          </div>
-        ) : plans.length === 0 ? (
-          <div className="col-span-full text-center py-12">
-            <Package className="h-12 w-12 mx-auto" style={{ color: sb.inkMute }} />
-            <p style={{ color: sb.inkMute }} className="mt-2 text-sm">No plans created yet</p>
-          </div>
-        ) : (
-          plans.map((plan, index) => (
-            <motion.div
-              key={plan.id}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.05 }}
-            >
-              <Card
-                style={{
-                  background: sb.canvas,
-                  border: `1px solid ${plan.is_popular ? sb.primary : sb.hairline}`,
-                  borderRadius: 12,
-                  boxShadow: "0 1px 3px rgba(0,0,0,0.06)",
-                  position: "relative"
-                }}
-                className={`relative flex flex-col justify-between h-full ${!plan.is_active ? 'opacity-60' : ''} ${plan.archived_at ? 'border-dashed opacity-50' : ''}`}
-              >
-                {plan.badge_text && !plan.archived_at && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2">
-                    <Badge style={{ background: sb.primary, color: sb.onPrimary, borderRadius: 6 }}>{plan.badge_text}</Badge>
-                  </div>
-                )}
-                {plan.archived_at && (
-                  <div className="absolute -top-3 right-4">
-                    <Badge variant="outline" style={{ borderRadius: 6 }}><Archive className="h-3 w-3 mr-1" />Archived</Badge>
-                  </div>
-                )}
-                {plan.is_trial && !plan.archived_at && (
-                  <div className="absolute -top-3 right-4">
-                    <Badge variant="secondary" style={{ borderRadius: 6 }}>TRIAL</Badge>
-                  </div>
-                )}
-
-                <CardHeader className="pb-2" style={{ borderBottom: `1px solid ${sb.hairlineCool}` }}>
-                  <div className="flex justify-between items-start">
-                    <div className="min-w-0 flex-1">
-                      <CardTitle style={{ fontSize: 16, fontWeight: 500, color: sb.ink }} className="truncate">{plan.display_name}</CardTitle>
-                      <p style={{ fontSize: 11, color: sb.inkMute }} className="font-mono truncate">{plan.slug ?? plan.name}</p>
-                      {plan.short_description && (
-                        <p style={{ fontSize: 12, color: sb.inkMute }} className="mt-1 line-clamp-1">{plan.short_description}</p>
-                      )}
-                    </div>
-                    <div className="flex gap-1 shrink-0 ml-2">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        style={{ borderRadius: 6 }}
-                        onClick={() => { setEditingPlan(plan); setIsDialogOpen(true); }}
-                      >
-                        <Edit2 className="h-4 w-4" style={{ color: sb.ink }} />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        style={{ borderRadius: 6 }}
-                        onClick={() => togglePlanStatus(plan.id, plan.is_active)}
-                      >
-                        {plan.is_active ? (
-                          <X className="h-4 w-4 text-red-500" />
-                        ) : (
-                          <Check className="h-4 w-4 text-emerald-500" />
-                        )}
-                      </Button>
-                    </div>
-                  </div>
-                </CardHeader>
-
-                <CardContent className="space-y-4 pt-4 flex-1 flex flex-col justify-between">
-                  <div className="space-y-4">
-                    <div>
-                      <div className="flex items-baseline gap-1">
-                        <span style={{ fontSize: 26, fontWeight: 600, color: sb.ink }}>${plan.price_monthly}</span>
-                        <span style={{ color: sb.inkMute, fontSize: 13 }}>/mo</span>
-                      </div>
-                      <p style={{ fontSize: 12, color: sb.inkMute }}>${plan.price_yearly}/year</p>
-                    </div>
-
-                    <div className="space-y-2 text-xs" style={{ color: sb.ink }}>
-                      <div className="flex items-center gap-2">
-                        <Sparkles className="h-3.5 w-3.5" style={{ color: sb.primary }} />
-                        <span>{plan.credits_per_month} AI credits/mo</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Package className="h-3.5 w-3.5" style={{ color: sb.primaryDeep }} />
-                        <span>{plan.max_listings === -1 ? 'Unlimited' : plan.max_listings} listings</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <ShoppingCart className="h-3.5 w-3.5" style={{ color: "#ffdb13" }} />
-                        <span>{plan.max_auto_orders === -1 ? 'Unlimited' : plan.max_auto_orders} auto-orders/day</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3 pt-3 border-t" style={{ borderColor: sb.hairlineCool }}>
-                    {/* Sub-page links */}
-                    <div className="flex gap-2">
-                      <Link to={`/plans/${plan.id}/features`} className="flex-1">
-                        <Button variant="outline" size="sm" className="w-full text-xs h-8" style={{ borderRadius: 6, borderColor: sb.hairline, color: sb.ink }}>
-                          <List className="h-3 w-3 mr-1.5" />Features
-                        </Button>
-                      </Link>
-                      <Link to={`/plans/${plan.id}/prices`} className="flex-1">
-                        <Button variant="outline" size="sm" className="w-full text-xs h-8" style={{ borderRadius: 6, borderColor: sb.hairline, color: sb.ink }}>
-                          <CreditCard className="h-3 w-3 mr-1.5" />Prices
-                        </Button>
-                      </Link>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs pt-1">
-                      <span style={{ color: sb.inkMute }}>Subscribers</span>
-                      <Badge variant="secondary" style={{ borderRadius: 6 }}>{getUserCount(plan.id)}</Badge>
-                    </div>
-                    {!plan.is_public && (
-                      <p style={{ fontSize: 11, color: sb.inkMute }} className="mt-1 text-center italic">Hidden from pricing page</p>
-                    )}
-
-                    {!plan.is_active && (
-                      <div className="text-center pt-1">
-                        <Badge variant="destructive" style={{ borderRadius: 6 }}>DISABLED</Badge>
-                      </div>
-                    )}
-
-                    {plan.is_active && !plan.archived_at && (
-                      <div className="flex gap-2 pt-1">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="flex-1 text-xs h-8 text-slate-500 hover:text-red-500"
-                          style={{ borderRadius: 6, borderColor: sb.hairline }}
-                          onClick={() => setDeletingPlan(plan)}
-                        >
-                          <X className="h-3.5 w-3.5 mr-1" />Deactivate
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="flex-1 text-xs h-8 text-slate-500 hover:text-amber-600"
-                          style={{ borderRadius: 6, borderColor: sb.hairline }}
-                          onClick={() => setArchivingPlan(plan)}
-                        >
-                          <Archive className="h-3.5 w-3.5 mr-1" />Archive
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            </motion.div>
-          ))
-        )}
-      </div>
-
       {/* Deactivate Confirmation */}
       <AlertDialog open={!!deletingPlan} onOpenChange={() => setDeletingPlan(null)}>
         <AlertDialogContent style={{ borderRadius: 12, borderColor: sb.hairline }}>
           <AlertDialogHeader>
-            <AlertDialogTitle style={{ color: sb.ink }}>Deactivate Plan</AlertDialogTitle>
+            <AlertDialogTitle style={{ color: sb.ink }}>Turn this plan off?</AlertDialogTitle>
             <AlertDialogDescription style={{ color: sb.inkMute }}>
-              Deactivate "{deletingPlan?.display_name}"? It will no longer appear on the pricing page.
-              Existing subscribers keep access until their period ends. Plans are never deleted.
+              {deletingPlan?.display_name} will no longer appear on the pricing page.
+              Current customers keep access until their period ends.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2">
             <AlertDialogCancel style={{ borderRadius: 6, borderColor: sb.hairline, color: sb.ink }}>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeactivatePlan} style={{ background: sb.primary, color: sb.onPrimary, borderRadius: 6 }}>Deactivate</AlertDialogAction>
+            <AlertDialogAction onClick={handleDeactivatePlan} style={{ background: sb.primary, color: sb.onPrimary, borderRadius: 6 }}>Turn off</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -604,16 +364,14 @@ export default function AdminPlans() {
       <AlertDialog open={!!archivingPlan} onOpenChange={() => setArchivingPlan(null)}>
         <AlertDialogContent style={{ borderRadius: 12, borderColor: sb.hairline }}>
           <AlertDialogHeader>
-            <AlertDialogTitle style={{ color: sb.ink }}>Archive Plan</AlertDialogTitle>
+            <AlertDialogTitle style={{ color: sb.ink }}>Archive this plan?</AlertDialogTitle>
             <AlertDialogDescription style={{ color: sb.inkMute }}>
-              Archive "{archivingPlan?.display_name}"? This sets archived_at and hides it from the public pricing page.
-              The plan record is preserved and existing subscribers are unaffected.
-              You can unarchive by editing and clearing the archived_at field.
+              {archivingPlan?.display_name} is hidden from the pricing page. Current customers are not affected.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2">
             <AlertDialogCancel style={{ borderRadius: 6, borderColor: sb.hairline, color: sb.ink }}>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleArchivePlan} style={{ background: "#f59e0b", color: sb.onPrimary, borderRadius: 6 }}>
+            <AlertDialogAction onClick={handleArchivePlan} style={{ background: sb.primary, color: sb.onPrimary, borderRadius: 6 }}>
               Archive
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -640,23 +398,15 @@ function PlanForm({
     display_name: plan?.display_name || '',
     price_monthly: plan?.price_monthly || 0,
     price_yearly: plan?.price_yearly || 0,
-    credits_per_month: plan?.credits_per_month || 5,
-    max_listings: plan?.max_listings || 10,
-    max_auto_orders: plan?.max_auto_orders || 0,
     features: plan?.features?.join('\n') || '',
     is_active: plan?.is_active ?? true,
     stripe_price_id_monthly: plan?.stripe_price_id_monthly || '',
     stripe_price_id_yearly: plan?.stripe_price_id_yearly || '',
     stripe_price_id_one_time: plan?.stripe_price_id_one_time || '',
-    feature_flags: plan?.feature_flags ? JSON.stringify(plan.feature_flags, null, 2) : '{}',
     sort_order: plan?.sort_order ?? 0,
     is_trial: plan?.is_trial ?? false,
     is_popular: plan?.is_popular ?? false,
     trial_duration_days: plan?.trial_duration_days ?? 14,
-    auto_orders_enabled: plan?.auto_orders_enabled ?? true,
-    seo_enabled: plan?.seo_enabled ?? true,
-    max_seo_titles: plan?.max_seo_titles ?? 0,
-    max_seo_descriptions: plan?.max_seo_descriptions ?? 0,
     order_reset_frequency: plan?.order_reset_frequency ?? 'monthly',
     slug: plan?.slug || '',
     short_description: plan?.short_description || '',
@@ -668,7 +418,6 @@ function PlanForm({
     trial_requires_card: plan?.trial_requires_card ?? false,
     stripe_product_id: plan?.stripe_product_id || '',
   });
-  const [flagsError, setFlagsError] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -731,24 +480,10 @@ function PlanForm({
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-4">
-        <div className="space-y-2">
-          <Label htmlFor="credits" style={{ fontSize: 13, fontWeight: 500, color: sb.ink }}>Credits/Month</Label>
-          <Input id="credits" type="number" min="0" value={formData.credits_per_month} onChange={(e) => setFormData({ ...formData, credits_per_month: parseInt(e.target.value) || 0 })} style={{ borderRadius: 6, borderColor: sb.hairline }} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="listings" style={{ fontSize: 13, fontWeight: 500, color: sb.ink }}>Max Listings (-1 = ∞)</Label>
-          <Input id="listings" type="number" min="-1" value={formData.max_listings} onChange={(e) => setFormData({ ...formData, max_listings: parseInt(e.target.value) || 0 })} style={{ borderRadius: 6, borderColor: sb.hairline }} />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="orders" style={{ fontSize: 13, fontWeight: 500, color: sb.ink }}>Max Orders/Day</Label>
-          <Input id="orders" type="number" min="-1" value={formData.max_auto_orders} onChange={(e) => setFormData({ ...formData, max_auto_orders: parseInt(e.target.value) || 0 })} style={{ borderRadius: 6, borderColor: sb.hairline }} />
-        </div>
-      </div>
-
       <div className="space-y-2">
-        <Label htmlFor="features" style={{ fontSize: 13, fontWeight: 500, color: sb.ink }}>Features (one per line)</Label>
-        <Textarea id="features" value={formData.features} onChange={(e) => setFormData({ ...formData, features: e.target.value })} placeholder="Priority support&#10;Advanced analytics" rows={4} style={{ borderRadius: 6, borderColor: sb.hairline }} />
+        <Label htmlFor="features" style={{ fontSize: 13, fontWeight: 500, color: sb.ink }}>Extra lines for the plan card (one per line)</Label>
+        <Textarea id="features" value={formData.features} onChange={(e) => setFormData({ ...formData, features: e.target.value })} placeholder="7-day full trial for $1" rows={3} style={{ borderRadius: 6, borderColor: sb.hairline }} />
+        <p style={{ fontSize: 11, color: sb.inkMute }}>Limits and features are added to the card from the Features tab.</p>
       </div>
 
       <div className="grid grid-cols-2 gap-4">
@@ -788,24 +523,6 @@ function PlanForm({
         </div>
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="feature_flags" style={{ fontSize: 13, fontWeight: 500, color: sb.ink }}>Feature Flags (JSON)</Label>
-        <Textarea
-          id="feature_flags"
-          value={formData.feature_flags}
-          onChange={(e) => {
-            setFormData({ ...formData, feature_flags: e.target.value });
-            try { JSON.parse(e.target.value); setFlagsError(''); } catch { setFlagsError('Invalid JSON'); }
-          }}
-          placeholder='{"bulk_lister": true, "ai_product_research": false}'
-          rows={5}
-          className="font-mono text-xs"
-          style={{ borderRadius: 6, borderColor: sb.hairline }}
-        />
-        {flagsError && <p className="text-xs text-destructive">{flagsError}</p>}
-        <p style={{ fontSize: 11, color: sb.inkMute }}>Keys: bulk_lister, price_monitoring, ai_product_research, profitable_products, priority_support</p>
-      </div>
-
       {/* Toggles */}
       <div className="border-t pt-4 mt-4" style={{ borderColor: sb.hairlineCool }}>
         <h4 className="font-medium mb-3" style={{ fontSize: 14, color: sb.ink }}>Plan Configuration</h4>
@@ -815,8 +532,6 @@ function PlanForm({
             { id: 'is_popular', label: 'Most Popular', field: 'is_popular' as const },
             { id: 'is_public', label: 'Publicly visible', field: 'is_public' as const },
             { id: 'trial_requires_card', label: 'Trial requires card', field: 'trial_requires_card' as const },
-            { id: 'auto_orders_enabled', label: 'Auto-Orders Enabled', field: 'auto_orders_enabled' as const },
-            { id: 'seo_enabled', label: 'SEO Tools Enabled', field: 'seo_enabled' as const },
           ].map(({ id, label, field }) => (
             <div key={id} className="flex items-center gap-2">
               <Switch id={id} checked={Boolean(formData[field])} onCheckedChange={(checked) => setFormData({ ...formData, [field]: checked })} />

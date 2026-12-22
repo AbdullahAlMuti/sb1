@@ -30,17 +30,20 @@ import {
 import { toast } from 'sonner';
 import { mutateAdminPlanConfig } from '../lib/adminPlanConfig';
 
-/* ─── Supabase Design Tokens ─── */
+/* Theme tokens, so inline styles follow light and dark. */
 const sb = {
-  primary: "#3ecf8e",
-  primaryDeep: "#24b47e",
-  ink: "#171717",
-  inkMute: "#707070",
-  canvas: "#ffffff",
-  canvasSoft: "#fafafa",
-  hairline: "#dfdfdf",
-  hairlineCool: "#ededed",
-  onPrimary: "#171717",
+  primary: "hsl(var(--primary))",
+  primaryDeep: "hsl(var(--foreground))",
+  ink: "hsl(var(--foreground))",
+  inkMute: "hsl(var(--muted-foreground))",
+  inkFaint: "hsl(var(--muted-foreground))",
+  canvas: "hsl(var(--card))",
+  canvasSoft: "hsl(var(--muted))",
+  canvasNight: "hsl(var(--muted))",
+  hairline: "hsl(var(--border))",
+  hairlineCool: "hsl(var(--border))",
+  onPrimary: "hsl(var(--primary-foreground))",
+  onDark: "hsl(var(--foreground))",
 } as const;
 
 interface PlanFeature {
@@ -196,11 +199,11 @@ export default function AdminPlanFeatures() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <Link to="/plans">
-            <Button variant="ghost" size="icon" style={{ borderRadius: 6, color: sb.ink }}><ArrowLeft className="h-4 w-4" /></Button>
+            <Button variant="ghost" size="icon" aria-label="Back to plans" style={{ borderRadius: 6, color: sb.ink }}><ArrowLeft className="h-4 w-4" /></Button>
           </Link>
           <div>
-            <h2 style={{ fontSize: 22, fontWeight: 500, letterSpacing: -0.42, color: sb.ink }} className="tracking-tight">Plan Features</h2>
-            <p style={{ fontSize: 13, color: sb.inkMute }} className="mt-0.5">{planName} — feature rows shown on pricing page</p>
+            <h1 className="text-lg font-semibold leading-7">{planName}: features</h1>
+            <p className="text-[13px] text-muted-foreground">What the pricing page lists for this plan</p>
           </div>
         </div>
         <Button onClick={openCreate} style={{ background: sb.primary, color: sb.onPrimary, borderRadius: 6, fontWeight: 500 }} className="gap-1.5">

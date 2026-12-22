@@ -128,7 +128,7 @@ export function EntityFormDialog({
                           "rounded-full border px-3 py-1 text-xs font-medium transition " +
                           (on
                             ? "border-blue-200 bg-blue-50 text-blue-700"
-                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50")
+                            : "border-border bg-card text-muted-foreground hover:bg-slate-50")
                         }
                       >
                         {opt.label}

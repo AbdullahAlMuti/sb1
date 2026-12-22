@@ -83,10 +83,11 @@ function makeSweepWindow(initialStore) {
       },
       onChanged: { addListener: () => {} },
     },
-    alarms: { create: () => {}, clear: async () => {}, onAlarm: { addListener: () => {} } },
+    alarms: { create: () => {}, get: async () => undefined, clear: async () => {}, onAlarm: { addListener: () => {} } },
     runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} } },
     sidePanel: { setPanelBehavior: () => Promise.resolve() },
   };
+  globalThis.SSOrderSync = { ALARM: 'ebay-order-sync', restore: async () => {} };
   loadInto(win, 'background/alarm-handler.js');
   return { win, store, removed };
 }

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@repo/auth/hooks/useAuth";
 import { useExtensionStatus } from "@/hooks/useExtensionStatus";
 import { supabase } from "@repo/api-client/supabase/client";
@@ -18,7 +18,7 @@ import {
   AlertDialogTitle,
 } from "@repo/ui/components/ui/alert-dialog";
 import { ChevronLeft, ChevronRight, ChevronsUpDown, Download, ExternalLink, Eye, EyeOff, RefreshCw, Search, X } from "lucide-react";
-import { format, startOfDay, endOfDay, formatDistanceToNow, startOfMonth, endOfMonth } from "date-fns";
+import { format, startOfDay, endOfDay, startOfMonth, endOfMonth } from "date-fns";
 import { toast } from "sonner";
 import { cn } from "@repo/ui/lib/utils";
 import { DateRange } from "react-day-picker";
@@ -26,6 +26,7 @@ import { OrderDetailsDrawer } from "@/components/dashboard/OrderDetailsDrawer";
 import { OrdersMetrics } from "@/components/dashboard/ebay-orders/OrdersMetrics";
 import { OrdersTable } from "@/components/dashboard/ebay-orders/OrdersTable";
 import { PeriodPicker } from "@/components/dashboard/ebay-orders/PeriodPicker";
+import { loadOrdersStart, syncedText } from "@/components/dashboard/ebay-orders/orders-start";
 import { monthPreset, presetLabel, presetRange, type PeriodPreset } from "@/components/dashboard/ebay-orders/period";
 import { useOrderMetrics } from "@/components/dashboard/ebay-orders/useOrderMetrics";
 import { ebayOrderUrl, isKnownStatus, isRealOrder, maskBuyer, statusLabel } from "@/components/dashboard/ebay-orders/order-utils";
@@ -49,8 +50,6 @@ const listOrders = async (body: Record<string, unknown>) => {
 
 interface SyncStatus {
   lastSync: Date | null;
-  isActive: boolean;
-  orderCount: number | null;
 }
 
 export default function EbayOrders() {
@@ -88,9 +87,9 @@ export default function EbayOrders() {
   const [isLoading, setIsLoading] = useState(true);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>({
     lastSync: null,
-    isActive: false,
-    orderCount: null,
   });
+
+  const [autoSyncOff, setAutoSyncOff] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -118,22 +117,14 @@ export default function EbayOrders() {
     let stale = false;
     (async () => {
       try {
-        const newest = async (column: "order_date" | "synced_at") => {
-          const { data } = await (supabase as any)
-            .from("ebay_orders")
-            .select(column)
-            .eq("user_id", user.id)
-            .is("deleted_at", null)
-            .not(column, "is", null)
-            .order(column, { ascending: false })
-            .limit(1);
-          return data?.[0]?.[column] ? new Date(data[0][column]) : null;
-        };
-        const [latest, lastSync] = await Promise.all([newest("order_date"), newest("synced_at")]);
-        if (!stale && lastSync) setSyncStatus((prev) => ({ ...prev, lastSync }));
-        if (!stale && !openedBySearch.current && latest && latest < startOfMonth(new Date())) {
-          setPeriodPreset(monthPreset(latest));
-          setDateRange({ from: startOfMonth(latest), to: endOfMonth(latest) });
+        const start = await loadOrdersStart(user.id);
+        if (stale) return;
+        if (start.sync) setAutoSyncOff(start.sync.mode === "off");
+        if (start.lastSync) setSyncStatus((prev) => ({ ...prev, lastSync: start.lastSync }));
+        const { latestOrder } = start;
+        if (!openedBySearch.current && latestOrder && latestOrder < startOfMonth(new Date())) {
+          setPeriodPreset(monthPreset(latestOrder));
+          setDateRange({ from: startOfMonth(latestOrder), to: endOfMonth(latestOrder) });
         }
       } catch (e) {
         console.error("Couldn't find the latest order month", e);
@@ -160,8 +151,7 @@ export default function EbayOrders() {
   // Update date range when period preset changes
   useEffect(() => {
     if (periodPreset !== "custom") {
-      const newRange = presetRange(periodPreset);
-      setDateRange(newRange);
+      setDateRange(presetRange(periodPreset));
       setCurrentPage(1);
     }
   }, [periodPreset]);
@@ -169,25 +159,7 @@ export default function EbayOrders() {
   // Listen for Amazon Fulfillment Completion
   // Removed handleOrderCompletion effect (Amazon Fulfillment)
 
-  // Open eBay Seller Hub orders page to trigger sync
-  const triggerExtensionSync = () => {
-    setSyncStatus(prev => ({ ...prev, isActive: true }));
-    window.open('https://www.ebay.com/sh/ord', '_blank');
-    toast.info("eBay Seller Hub opened", {
-      description: "Orders will sync automatically. You'll see updates here in real-time.",
-      duration: 5000,
-    });
-
-    // Reset sync status after timeout if no realtime update
-    setTimeout(() => {
-      setSyncStatus(prev => {
-        if (prev.isActive) {
-          return { ...prev, isActive: false };
-        }
-        return prev;
-      });
-    }, 120000); // 2 minute timeout
-  };
+  const openSellerHub = () => window.open('https://www.ebay.com/sh/ord', '_blank', 'noopener');
 
   const fetchOrders = useCallback(async (silent = false) => {
     // Avoid firing the query before the auth session is fully hydrated.
@@ -578,13 +550,15 @@ export default function EbayOrders() {
         <div className="min-w-0 md:flex md:items-baseline md:gap-3">
           <h1 className="font-[inherit] text-base font-semibold leading-6">Orders</h1>
           <p className="truncate text-xs text-foreground/60" title={!extensionStatus.isChecking && !extensionStatus.isInstalled ? "Connect the SellerSuit extension to sync new orders" : undefined}>
-            {syncStatus.isActive
-              ? "Waiting for eBay Seller Hub to sync…"
-              : syncStatus.lastSync
-                ? Date.now() - syncStatus.lastSync.getTime() < 86_400_000
-                  ? `Synced from eBay ${formatDistanceToNow(syncStatus.lastSync, { addSuffix: true })}`
-                  : `Last synced ${format(syncStatus.lastSync, "MMM d, yyyy")}`
-                : "Your eBay sales in one place"}
+            {syncStatus.lastSync ? syncedText(syncStatus.lastSync) : "Your eBay sales in one place"}
+            {autoSyncOff && (
+              <>
+                {" · "}
+                <Link to="/dashboard/ebay/settings/connectors" className="underline underline-offset-2 hover:text-foreground">
+                  Set up automatic sync
+                </Link>
+              </>
+            )}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -592,7 +566,7 @@ export default function EbayOrders() {
             <Download className="h-4 w-4 text-foreground/60" />
             <span className="hidden lg:inline">Export</span>
           </Button>
-          <Button variant="outline" size="sm" className={outline} onClick={triggerExtensionSync}>
+          <Button variant="outline" size="sm" className={outline} onClick={openSellerHub}>
             <ExternalLink className="h-4 w-4 text-foreground/60" />
             <span><span className="hidden sm:inline">Open </span>Seller Hub</span>
           </Button>

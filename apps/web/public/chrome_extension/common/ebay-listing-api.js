@@ -6,6 +6,9 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ─── Private helpers ─────────────────────────────────────────────────────────
+const EBAY_MIN_PRICE = 0.99;   // eBay fixed-price minimum
+const EBAY_MAX_IMAGES = 24;    // eBay allows 24 photos per listing
+
 // Robust float cleaning helper
 function _cleanFloat(val) {
   if (val === null || val === undefined) return 0;
@@ -273,56 +276,82 @@ window.EbayListingApiHelper = (() => {
     }, 3, 1000);
   }
 
+  // ── resolveAttributes ────────────────────────────────────────────────────
+  // Pure: product specs + eBay attribute schema → item specifics.
+  //   attributes  values taken from the product's own data
+  //   unresolved  REQUIRED specifics the product gives no value for. They are
+  //               left empty so eBay's draft editor asks the seller — the old
+  //               code filled them with the first option in eBay's list, which
+  //               put false item specifics on live listings.
+  //   assumed     honest defaults: product identifiers we do not hold
+  //               ("Does not apply") and Brand "Unbranded" when the supplier
+  //               page states no brand at all.
+  const IDENTIFIER_ASPECTS = new Set(['upc', 'ean', 'isbn', 'mpn', 'gtin', 'manufacturerpartnumber']);
+
+  function _isRequiredAttr(attr) {
+    return attr.required === true ||
+      attr.isRequired === true ||
+      attr.usage === 'REQUIRED' ||
+      attr.usageConstraint === 'REQUIRED' ||
+      (attr.minValues && attr.minValues > 0) ||
+      (Array.isArray(attr.groups) && attr.groups.includes('REQUIRED'));
+  }
+
+  function resolveAttributes(prodSpecs, attributeList) {
+    const list = Array.isArray(attributeList) ? attributeList : [];
+    const specs = prodSpecs && typeof prodSpecs === 'object' ? prodSpecs : {};
+    const attributes = {};
+    const unresolved = [];
+    const assumed = [];
+    const aspectNames = list.map(a => a.attributeName);
+
+    for (const specKey in specs) {
+      const raw = specs[specKey];
+      if (raw === null || raw === undefined || String(raw).trim() === '') continue;
+      const matchedName = matchAspectName(specKey, aspectNames);
+      const attr = list.find(a => a.attributeName === matchedName);
+      if (attr && attr.multiSelectEnabled) {
+        attributes[matchedName] = String(raw).split(',').map(s => s.trim()).filter(Boolean);
+      } else {
+        attributes[matchedName] = [raw];
+      }
+    }
+
+    list.filter(_isRequiredAttr).forEach(attr => {
+      const name = attr.attributeName;
+      const hasValue =
+        (attr.value && attr.value.length > 0) ||
+        (attr.values && attr.values.length > 0) ||
+        (attr.currentValues && attr.currentValues.length > 0);
+      if (hasValue || attributes[name]) return;
+      const key = String(name || '').toLowerCase().replace(/[\s_-]/g, '');
+      if (IDENTIFIER_ASPECTS.has(key)) {
+        attributes[name] = ['Does not apply'];
+        assumed.push(name);
+      } else if (key === 'brand' && (attr.customValuesAllowed || !attr.options?.length)) {
+        attributes[name] = ['Unbranded'];
+        assumed.push(name);
+      } else {
+        unresolved.push(name);
+      }
+    });
+
+    return { attributes, unresolved, assumed };
+  }
+
   // ── updateListing ────────────────────────────────────────────────────────
   // Uploads all images to EPS, builds the draft payload, calls saveListing.
   async function updateListing(draftId, csrfToken, epsData, listingModel, product) {
     window._ssLastSkuConfirmation = null; // reset so a stale result can't leak into this call
     const attributeList = listingModel?.ATTRIBUTES?.attributeList || [];
 
-    // Map product specs onto eBay attribute schema
-    const attributes = {};
-    const aspectNames = attributeList.map(a => a.attributeName);
-    for (const specKey in (product.prod_specs || {})) {
-      const matchedName = matchAspectName(specKey, aspectNames);
-      const attr = attributeList.find(a => a.attributeName === matchedName);
-      if (attr) {
-        if (attr.multiSelectEnabled) {
-          attributes[matchedName] = String(product.prod_specs[specKey]).split(',').map(s => s.trim());
-        } else {
-          attributes[matchedName] = [product.prod_specs[specKey]];
-        }
-      } else {
-        attributes[matchedName] = [product.prod_specs[specKey]];
-      }
+    // Map product specs onto eBay's attribute schema. Required specifics we
+    // cannot source from the product are REPORTED (unresolved), never filled
+    // with an arbitrary option.
+    const { attributes, unresolved, assumed } = resolveAttributes(product.prod_specs, attributeList);
+    if (unresolved.length) {
+      console.warn('[SS Uploader] Required item specifics left for review:', unresolved.join(', '));
     }
-
-    // Auto-fill empty REQUIRED attributes
-    attributeList
-      .filter(attr => {
-        const isRequired = 
-          attr.required === true ||
-          attr.isRequired === true ||
-          attr.usage === 'REQUIRED' ||
-          attr.usageConstraint === 'REQUIRED' ||
-          (attr.minValues && attr.minValues > 0) ||
-          (attr.groups && (attr.groups.includes('REQUIRED') || attr.groups[0] === 'REQUIRED'));
-        const hasValue = 
-          (attr.value && attr.value.length > 0) || 
-          (attr.values && attr.values.length > 0) ||
-          (attr.currentValues && attr.currentValues.length > 0);
-        return isRequired && !hasValue;
-      })
-      .forEach(attr => {
-        const name = attr.attributeName;
-        if (attributes[name]) return;
-        if (name.toLowerCase() === 'brand' && (attr.customValuesAllowed || !attr.options?.length)) {
-          attributes[name] = ['Unbranded'];
-        } else if (attr.options && attr.options.length > 0) {
-          attributes[name] = [attr.options[0].value];
-        } else {
-          attributes[name] = ['Does not apply'];
-        }
-      });
 
     // Pre-upload all product images to eBay EPS
     let uploadedImages = [];
@@ -356,6 +385,7 @@ window.EbayListingApiHelper = (() => {
       
       await Promise.all(workers);
       uploadedImages = results.filter(Boolean);
+      product.__review = { ...(product.__review || {}), imagesAttempted: imageUrls.length, imagesUploaded: uploadedImages.length };
       console.log(`[SS EPS] ${uploadedImages.length}/${imageUrls.length} images uploaded`);
       if (uploadedImages.length === 0 && imageUrls.length > 0) {
         // Abort instead of saving an image-less draft. Proceeding here silently
@@ -370,6 +400,12 @@ window.EbayListingApiHelper = (() => {
       }
     }
 
+    product.__review = {
+      ...(product.__review || {}),
+      unresolvedSpecifics: unresolved,
+      assumedSpecifics: assumed
+    };
+
     const descEditorMode =
       listingModel?.meta?.descriptionEditorMode === 'RICH_TEXT_EDITOR'
         ? 'RTE_EDITOR'
@@ -380,7 +416,7 @@ window.EbayListingApiHelper = (() => {
       pictures:              uploadedImages,
       attributes,
       itemLocationCountry:   product.meta?.country || 'US',
-      itemLocationCityState: 'Multiple locations',
+      itemLocationCityState: 'United States', // owner decision: item location is always United States
       description:           product.prod_desc || '',
       meta:                  { descriptionEditorMode: descEditorMode },
       condition:             1000,
@@ -396,8 +432,10 @@ window.EbayListingApiHelper = (() => {
 
     // Single-variation listing: set price + quantity directly
     if ((product.prod_variations || []).length <= 1) {
-      let price = product.prod_variations?.[0]?.price || 0.99;
-      if (price < 1) price = 0.99;
+      const price = _cleanFloat(product.prod_variations?.[0]?.price);
+      if (!(price >= EBAY_MIN_PRICE)) {
+        throw new Error('Listing price is missing or below eBay\'s minimum — calculate the price before uploading.');
+      }
       payload.price    = Number(price).toFixed(2);
       payload.quantity = product.prod_qty || 1;
     }
@@ -632,7 +670,9 @@ window.EbayListingApiHelper = (() => {
 
     for (let idx = 0; idx < processedVariations.length; idx++) {
       const variation = { ...processedVariations[idx] }; // shallow copy — don't mutate source
-      if (!variation.price || variation.price < 1) variation.price = 0.99;
+      if (!(_cleanFloat(variation.price) >= EBAY_MIN_PRICE)) {
+        throw new Error(`Variation ${idx + 1} has no valid price — it was not uploaded with a guessed one.`);
+      }
 
       const attrs = variation.attrs;
       // Ensure all variations have the exact same set of aspect keys (symmetric dimensions)
@@ -787,7 +827,7 @@ window.EbayListingApiHelper = (() => {
       seenCombosCheck.add(comboKey);
 
       const price = parseFloat(item.listingVariation.price);
-      if (isNaN(price) || price < 0.99) {
+      if (isNaN(price) || price < EBAY_MIN_PRICE) {
         throw new Error(`Assertion failed: Variation SKU ${sku} has an invalid price: ${item.listingVariation.price}`);
       }
     }
@@ -872,10 +912,10 @@ window.EbayListingApiHelper = (() => {
     }
     if (!descHtml.trim()) descHtml = '<p>Quality product.</p>';
 
-    // `|| 0.99` alone only guards falsy/zero — a negative price (e.g. bad scrape,
-    // manual override typo) is truthy in JS and would slip through unclamped.
+    // A missing/negative base price stays 0 — the payload builder refuses to
+    // upload without a real price; nothing is defaulted here.
     const rawBasePrice = _cleanFloat(product.price);
-    const basePrice = rawBasePrice > 0 ? rawBasePrice : 0.99;
+    const basePrice = rawBasePrice > 0 ? rawBasePrice : 0;
     const hasRealVariants = product.hasVariants &&
                             Array.isArray(product.variants) &&
                             product.variants.length > 1;
@@ -894,6 +934,7 @@ window.EbayListingApiHelper = (() => {
         const hasSpecs  = v.specs  && Object.keys(v.specs).length  > 0;
         if (!hasAttrs && !hasSpecs) return;
         if (v.inStock === false) return;
+        if (v.priceVerified === false) return; // scraper could not read its own price
         
         // Compute canonical combination key
         let combo = '';
@@ -922,7 +963,12 @@ window.EbayListingApiHelper = (() => {
         validVariants.push(v);
       });
       
-      const sourceVariants = validVariants.length > 0 ? validVariants : product.variants;
+      if (validVariants.length === 0) {
+        // Never fall back to the unfiltered list — that uploaded out-of-stock
+        // and unpriced variations.
+        throw new Error('No sellable variations: every variation is out of stock, deleted, or has no verified price.');
+      }
+      const sourceVariants = validVariants;
 
       // imgProp: the attr key that groups variation images (e.g. "Color").
       // Scraper sets v.imgProp directly; fall back to color-regex on attr keys.
@@ -959,8 +1005,11 @@ window.EbayListingApiHelper = (() => {
           : (skuRoot + (Object.values(attrs).map(a => a?.productName || '').join('-') || '')));
         const ebayFinalPrice = _cleanFloat(v.ebayFinalPrice) || _cleanFloat(v.ebayPrice) || _cleanFloat(v.finalPrice);
         const rawVariantPrice = _cleanFloat(v.price);
-        const priceValue = ebayFinalPrice > 0 ? ebayFinalPrice : (rawVariantPrice > 0 ? rawVariantPrice : basePrice);
-        const supplierPrice = _cleanFloat(v.supplierPrice) || _cleanFloat(v.price) || basePrice;
+        // No calculated selling price → 0. Never list at supplier cost; the
+        // payload builder refuses a price below eBay's minimum.
+        const priceValue = ebayFinalPrice > 0 ? ebayFinalPrice : 0;
+        const supplierPrice = _cleanFloat(v.supplierPrice) || _cleanFloat(v.raw_supplier_price) || _cleanFloat(v.price) ||
+          (v.priceVerified === undefined ? basePrice : 0);
         return {
           price:             priceValue,
           raw_supplier_price: supplierPrice,
@@ -975,7 +1024,7 @@ window.EbayListingApiHelper = (() => {
       });
     } else {
       const ebayFinalPrice = _cleanFloat(product.ebayFinalPrice) || _cleanFloat(product.finalPrice);
-      const finalPrice = ebayFinalPrice > 0 ? ebayFinalPrice : basePrice;
+      const finalPrice = ebayFinalPrice > 0 ? ebayFinalPrice : 0;
       const supplierPrice = _cleanFloat(product.supplierPrice) || _cleanFloat(product.raw_supplier_price) || _cleanFloat(product.price) || basePrice;
       // User-edited SKU (panel ebaySku) wins; otherwise generate from sourceId
       // (or the title-hash fallback root when the supplier ID is missing).
@@ -993,15 +1042,17 @@ window.EbayListingApiHelper = (() => {
 
     return {
       prod_title:      _enforceEbayTitle(product.title || sourceId || 'Product'),
-      prod_images:     Array.isArray(product.images) ? product.images.slice(0, 12) : [],
+      prod_images:     Array.isArray(product.images) ? product.images.slice(0, EBAY_MAX_IMAGES) : [],
       prod_specs:      product.specs || product.specifications || {},
       prod_desc:       descHtml,
       prod_id:         sourceId,
       prod_qty:        1, // always 1 for dropshipping — never use supplier stock count
       prod_variations,
       supplier:        product.supplier || product.marketplace || 'amazon',
+      shipping_cost:   Math.max(0, _cleanFloat(product.shippingCost)),
+      currency:        product.currency || 'USD',
       meta:            {
-        country:        'US',
+        country:        'US', // item location is always United States (owner decision)
         promoteListing: !!product.promoteListing,
         promotePercent: product.promotePercent || null
       }
@@ -1029,45 +1080,38 @@ window.EbayListingApiHelper = (() => {
   }
 
   // ── checkVero ──────────────────────────────────────────────────────────────
-  // Screen title against VeRO brand DB (check-vero edge fn). Returns
-  // { flagged, matches:[{brand,risk,category}] }. Network/error → not flagged
-  // (never block listing on infra failure).
+  // Screen the title against the owner-maintained protected-brand list
+  // (check-vero edge fn, called by the background so it carries auth).
+  // Returns { checked, flagged, matches:[{brand,risk,category}], error? }.
+  // checked:false means the screen DID NOT RUN — callers must not treat that
+  // as "clean" (the old behaviour silently allowed every listing).
+  function _askBackground(message, fallback) {
+    return new Promise(resolve => {
+      try {
+        chrome.runtime.sendMessage(message, resp => {
+          if (chrome.runtime.lastError) {
+            resolve({ ...fallback, checked: false, error: chrome.runtime.lastError.message });
+            return;
+          }
+          resolve(resp || { ...fallback, checked: false, error: 'No response from extension background' });
+        });
+      } catch (err) {
+        resolve({ ...fallback, checked: false, error: err && err.message ? err.message : String(err) });
+      }
+    });
+  }
+
   async function checkVero(title) {
-    if (!title) return { flagged: false, matches: [] };
-    try {
-      const base   = (typeof ExtensionConfig !== 'undefined')
-        ? ExtensionConfig.getSupabaseFunctionUrl('check-vero')
-        : 'https://ojxzssooylmydystjvdo.supabase.co/functions/v1/check-vero';
-      const apikey = (typeof ExtensionConfig !== 'undefined')
-        ? ExtensionConfig.API_KEYS.SUPABASE_ANON : '';
-      const resp = await fetch(base, {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json', 'apikey': apikey },
-        body:    JSON.stringify({ title })
-      });
-      if (!resp.ok) return { flagged: false, matches: [] };
-      return await resp.json();
-    } catch (err) {
-      console.warn('[SS VeRO] check failed (allowing):', err.message);
-      return { flagged: false, matches: [] };
-    }
+    if (!title) return { checked: true, flagged: false, matches: [] };
+    return _askBackground({ action: 'CHECK_VERO', title }, { flagged: false, matches: [] });
   }
 
   // ── checkDuplicate ─────────────────────────────────────────────────────────
-  // Asks background (has auth) to query listings by amazon_asin for this user.
-  // Returns { duplicate, listing }. Fail-open on any error.
+  // Asks background (has auth) whether this user already listed the product.
+  // Returns { checked, duplicate, listing?, error? } — same checked contract.
   async function checkDuplicate(asin) {
-    if (!asin) return { duplicate: false };
-    return new Promise(resolve => {
-      chrome.runtime.sendMessage({ action: 'CHECK_DUPLICATE', asin }, resp => {
-        if (chrome.runtime.lastError) {
-          console.warn('[SS Dup] check failed (allowing):', chrome.runtime.lastError.message);
-          resolve({ duplicate: false });
-          return;
-        }
-        resolve(resp || { duplicate: false });
-      });
-    });
+    if (!asin) return { checked: true, duplicate: false };
+    return _askBackground({ action: 'CHECK_DUPLICATE', asin }, { duplicate: false });
   }
 
   // ── AI helpers (2.1/2.2) ─────────────────────────────────────────────────
@@ -1097,7 +1141,7 @@ window.EbayListingApiHelper = (() => {
 
   async function getSelectedListingTemplate() {
     return new Promise((resolve) => {
-      chrome.storage.local.get(['selectedListingTemplateId'], (result) => {
+      chrome.storage.local.get(['selectedListingTemplateId', 'listingTemplates'], (result) => {
         const id = result.selectedListingTemplateId;
         if (!id) {
           resolve(null);
@@ -1137,20 +1181,22 @@ window.EbayListingApiHelper = (() => {
       <h3 style="color: #1e3a8a; font-size: 14px; margin: 0 0 8px 0; font-weight: 600; display: flex; items-center: center; gap: 6px;">
         <span>📦</span> Shipping & Handling
       </h3>
-      <p style="color: #64748b; font-size: 13px; margin: 0; line-height: 1.5;">Fast and free shipping on all orders. We package professionally and ship within 1 business day.</p>
+      <p style="color: #64748b; font-size: 13px; margin: 0; line-height: 1.5;">Shipping cost, handling time and the delivery estimate are shown in the Shipping section of this listing.</p>
     </div>
     <div style="background-color: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #f1f5f9;">
       <h3 style="color: #1e3a8a; font-size: 14px; margin: 0 0 8px 0; font-weight: 600; display: flex; items-center: center; gap: 6px;">
-        <span>🔄</span> 30-Day Returns Policy
+        <span>🔄</span> Returns
       </h3>
-      <p style="color: #64748b; font-size: 13px; margin: 0; line-height: 1.5;">Shop with confidence. If you're not completely satisfied, return the item within 30 days for a full refund.</p>
+      <p style="color: #64748b; font-size: 13px; margin: 0; line-height: 1.5;">Our return policy for this item is shown in the Returns section of this listing.</p>
     </div>
   </footer>
 </div>`
           }
         ];
-        const template = LISTING_TEMPLATES.find(t => t.id === id);
-        resolve(template || null);
+        // The admin's templates, default first; the built-in copy until they have arrived.
+        const saved = result.listingTemplates || [];
+        const chosen = saved.find(t => t.id === id) || saved[0];
+        resolve(chosen ? { id: chosen.id, htmlContent: chosen.html } : LISTING_TEMPLATES.find(t => t.id === id) || null);
       });
     });
   }
@@ -1257,7 +1303,8 @@ window.EbayListingApiHelper = (() => {
     aiGenerateTitle,
     aiGenerateDescription,
     compileTemplate,
-    getSelectedListingTemplate
+    getSelectedListingTemplate,
+    resolveAttributes
   };
 })();
 
@@ -1273,7 +1320,10 @@ function _buildSummary(adapted) {
     .filter(n => !isNaN(n) && n > 0);
   const lo = prices.length ? Math.min(...prices) : null;
   const hi = prices.length ? Math.max(...prices) : null;
+  const review = adapted.__review || {};
   return {
+    unresolvedSpecifics: review.unresolvedSpecifics || [],
+    imagesFailed: Math.max(0, (review.imagesAttempted || 0) - (review.imagesUploaded || 0)),
     photos:     Array.isArray(adapted.prod_images) ? adapted.prod_images.length : 0,
     variations: adapted.prod_variations.length,
     priceLow:   lo,
@@ -1301,6 +1351,8 @@ function _syncListingToDashboard(adapted, product, draftId) {
         supplier_id:         product.sourceId || product.asin || product.parentAsin || null,
         supplier_url:        product.url || null,
         supplier_price:      _cleanFloat(product.price) || null,
+        supplier_shipping_cost: adapted.shipping_cost || 0,
+        supplier_currency:   (/^[A-Za-z]{3}$/.test(String(product.currency || '')) ? String(product.currency).toUpperCase() : 'USD'),
         // Legacy Amazon-named fields — kept until backend/DB migrates
         amazon_price:        _cleanFloat(product.price) || null,
         amazon_url:          product.url || null,
@@ -1320,7 +1372,7 @@ function _syncListingToDashboard(adapted, product, draftId) {
           final_price:       v.price || 0,
           raw_supplier_price: v.raw_supplier_price || 0,
           price_source:      v.price_source || null,
-          currency:          product.currency || 'USD',
+          currency:          (/^[A-Za-z]{3}$/.test(String(product.currency || '')) ? String(product.currency).toUpperCase() : 'USD'),
           stock_quantity:    1,
           variant_asin:      v.variant_asin || v.supplierVariantId || null,
           parent_asin:       product.parentAsin || product.asin || null,
@@ -1329,7 +1381,16 @@ function _syncListingToDashboard(adapted, product, draftId) {
           image_url:         [v.img, ...(adapted.prod_images || [])].find(u => u && u.startsWith('http')) || null,
         })),
         ...(mainImage ? {
-          amazon_data: { mainImage, imageUrl: mainImage, allImages: adapted.prod_images, source: 'extension', draftId }
+          amazon_data: {
+            mainImage, imageUrl: mainImage, allImages: adapted.prod_images, source: 'extension', draftId,
+            // What still needs a human before publishing — shown on the dashboard row.
+            listing_review: {
+              unresolved_specifics: (adapted.__review && adapted.__review.unresolvedSpecifics) || [],
+              images_attempted: (adapted.__review && adapted.__review.imagesAttempted) ?? null,
+              images_uploaded: (adapted.__review && adapted.__review.imagesUploaded) ?? null,
+              unverified_variants: Number(product.unverifiedVariantCount) || 0
+            }
+          }
         } : {}),
         // Server-side proof of whether eBay's draft response echoed back the SKU/Custom
         // Label we sent. Lets us confirm the field-name fix from real usage — queryable
@@ -1348,7 +1409,9 @@ function _syncListingToDashboard(adapted, product, draftId) {
           // Don't swallow — the listing went to eBay but the dashboard write
           // failed. Tell the user so they don't discover it weeks later.
           console.error('[SS Sync] Dashboard sync FAILED:', resp.status || '', resp.error || 'unknown error');
-          const syncErrMsg = 'Listed on eBay, but saving to your dashboard failed: ' + (resp.error || 'unknown error');
+          const syncErrMsg = resp.queued
+            ? 'Saved on eBay. Your dashboard could not be updated yet (' + (resp.error || 'temporary error') + ') — SellerSuit will retry automatically.'
+            : 'Saved on eBay, but saving to your dashboard failed: ' + (resp.error || 'unknown error');
           if (window.UIHelper?.showToast) {
             window.UIHelper.showToast(syncErrMsg, 'error');
           } else {
@@ -1400,6 +1463,9 @@ function validateProductPricing(product) {
     if (ebayFinalPrice === supplierPrice && !isManual) {
       throw new Error('eBay Final Price is equal to the original Supplier Price. Please calculate your markup profit rules before listing.');
     }
+    if (supplierPrice > 0 && ebayFinalPrice < supplierPrice && !isManual) {
+      throw new Error(`eBay Final Price ($${ebayFinalPrice}) is below the Supplier Price ($${supplierPrice}). Recalculate the price or set it manually before listing.`);
+    }
   } else {
     // Collect active variations exactly like adaptProduct does
     const activeVariants = [];
@@ -1409,6 +1475,7 @@ function validateProductPricing(product) {
       const hasSpecs = v.specs && Object.keys(v.specs).length > 0;
       if (!hasAttrs && !hasSpecs) return;
       if (v.inStock === false) return;
+      if (v.priceVerified === false) return;
       activeVariants.push(v);
     });
     
@@ -1428,11 +1495,97 @@ function validateProductPricing(product) {
       if (ebayFinalPrice === supplierPrice && !isManual) {
         throw new Error(`eBay Final Price is equal to the original Supplier Price for variation ${idx + 1} unless intentionally set.`);
       }
+      if (supplierPrice > 0 && ebayFinalPrice < supplierPrice && !isManual) {
+        throw new Error(`eBay Final Price ($${ebayFinalPrice}) is below the Supplier Price for variation ${idx + 1} ($${supplierPrice}). Recalculate the price or set it manually.`);
+      }
     });
   }
 }
 
+// Pre-upload safety screens. Both FAIL CLOSED: a check that could not run
+// blocks the upload exactly like a real hit, and is overridable only by the
+// same explicit user flags (forceVeroOverride / forceDuplicateOverride).
+async function _runSafetyChecks(product) {
+  const api = window.EbayListingApiHelper;
+
+  // The draft is created with eBay condition "New" (1000). A renewed /
+  // refurbished / used supplier item listed as New is a misrepresentation —
+  // refuse, with no override.
+  const condition = String(product.condition || 'New');
+  if (!/^new$/i.test(condition)) {
+    const err = new Error(
+      `This supplier item is ${condition}, but SellerSuit can only list items as New. It was not uploaded.`
+    );
+    err.isConditionBlock = true;
+    throw err;
+  }
+
+  if (!product.forceVeroOverride) {
+    console.log('[SS Uploader] Running VeRO brand check...');
+    const vero = await api.checkVero(product.title || '');
+    if (vero.checked === false) {
+      const err = new Error(
+        `Brand safety (VeRO) check could not run (${vero.error || 'unknown error'}). ` +
+        `The listing was NOT uploaded. Retry, or enable "List anyway" to skip the check.`
+      );
+      err.isVeroBlock = true;
+      err.isCheckUnavailable = true;
+      err.veroMatches = [];
+      throw err;
+    }
+    if (vero.flagged && vero.matches?.length) {
+      const brands = vero.matches.map(m => m.brand).join(', ');
+      const err = new Error(
+        `VeRO risk: this product matches protected brand(s): ${brands}. ` +
+        `Listing it may get your eBay account suspended. Remove the brand from the title, ` +
+        `or enable "List anyway" to override.`
+      );
+      err.veroMatches = vero.matches;
+      err.isVeroBlock = true;
+      throw err;
+    }
+  }
+
+  const dupAsin = product.parentAsin || product.asin || product.sourceId || '';
+  if (dupAsin && !product.forceDuplicateOverride) {
+    console.log('[SS Uploader] Checking for duplicate listing...');
+    const dup = await api.checkDuplicate(dupAsin);
+    if (dup.checked === false) {
+      const err = new Error(
+        `Duplicate check could not run (${dup.error || 'unknown error'}). ` +
+        `The listing was NOT uploaded. Retry, or choose "List again" to skip the check.`
+      );
+      err.isDuplicateBlock = true;
+      err.isCheckUnavailable = true;
+      err.duplicateListing = null;
+      throw err;
+    }
+    if (dup.duplicate) {
+      const when = dup.listing?.created_at
+        ? new Date(dup.listing.created_at).toLocaleDateString() : 'previously';
+      const err = new Error(
+        `Duplicate: you already listed this product (ASIN ${dupAsin}) ${when}. ` +
+        `List again to create a second listing, or cancel.`
+      );
+      err.isDuplicateBlock = true;
+      err.duplicateListing = dup.listing || null;
+      throw err;
+    }
+  }
+}
+
+/** Stops the upload when the admin paused the supplier or this version is too old. */
+async function _checkOpen(product) {
+  const { uploadStop } = await new Promise((resolve) => chrome.storage.local.get(['uploadStop'], (r) => resolve(r || {})));
+  const supplier = String(product.supplierKey || product.supplier || 'amazon').toLowerCase();
+  const reason = uploadStop?.all || uploadStop?.suppliers?.[supplier];
+  if (reason) throw new Error(reason);
+}
+
 window.SellerSuitUploader = {
+  _runSafetyChecks,
+  _checkOpen,
+  _validateProductPricing: validateProductPricing,
   async run(product) {
     const api = window.EbayListingApiHelper;
     console.log('[SS Uploader] Starting programmatic upload for:', product.title?.substring(0, 60));
@@ -1441,7 +1594,7 @@ window.SellerSuitUploader = {
     validateProductPricing(product);
 
     // Mock upload option for local e2e/QA automation testing
-    if (product.mockUpload || product.asin === 'B08KT2Z93D') {
+    if (product.mockUpload === true) {
       console.log('[SS Uploader] MOCK UPLOAD MODE ACTIVE.');
       const adapted = api.adaptProduct(product);
       const draftId = 'mock-draft-' + crypto.randomUUID();
@@ -1465,6 +1618,8 @@ window.SellerSuitUploader = {
       return { success: true, draftId };
     }
 
+    await _checkOpen(product);
+
     // 0. Preflight: eBay auth check (1.1) — fail fast if logged out
     console.log('[SS Uploader] Checking eBay login...');
     const loggedIn = await api.checkEbayAuth();
@@ -1472,40 +1627,8 @@ window.SellerSuitUploader = {
       throw new Error('You are not logged into eBay. Open eBay.com, sign in, then retry listing.');
     }
 
-    // 0b. VeRO brand screen (1.3) — block flagged brands unless user overrides
-    if (!product.forceVeroOverride) {
-      console.log('[SS Uploader] Running VeRO brand check...');
-      const vero = await api.checkVero(product.title || '');
-      if (vero.flagged && vero.matches?.length) {
-        const brands = vero.matches.map(m => m.brand).join(', ');
-        const err = new Error(
-          `VeRO risk: this product matches protected brand(s): ${brands}. ` +
-          `Listing it may get your eBay account suspended. Remove the brand from the title, ` +
-          `or enable "List anyway" to override.`
-        );
-        err.veroMatches = vero.matches;
-        err.isVeroBlock = true;
-        throw err;
-      }
-    }
-
-    // 0c. Duplicate check (1.2) — warn if this ASIN already listed by user
-    const dupAsin = product.parentAsin || product.asin || '';
-    if (dupAsin && !product.forceDuplicateOverride) {
-      console.log('[SS Uploader] Checking for duplicate listing...');
-      const dup = await api.checkDuplicate(dupAsin);
-      if (dup.duplicate) {
-        const when = dup.listing?.created_at
-          ? new Date(dup.listing.created_at).toLocaleDateString() : 'previously';
-        const err = new Error(
-          `Duplicate: you already listed this product (ASIN ${dupAsin}) ${when}. ` +
-          `List again to create a second listing, or cancel.`
-        );
-        err.isDuplicateBlock = true;
-        err.duplicateListing = dup.listing || null;
-        throw err;
-      }
-    }
+    // 0b/0c. VeRO brand screen + duplicate check — fail closed.
+    await _runSafetyChecks(product);
 
     // 0d. Optional AI optimization (2.1/2.2) — opt-in via flags from panel.
     if (product.useAiTitle) {

@@ -3,6 +3,7 @@ import { fallbackTitle, guardTitle } from "../_shared/title-guard.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { resolveExtensionOrLegacyAuth, requireFeatureEntitlement, createServiceClient } from "../_shared/extension-session.ts";
 import { checkRateLimit, getClientIp, rateLimitResponse } from "../_shared/rate-limit.ts";
+import { aiProblem, reportAi } from "../_shared/ai-health.ts";
 import { validateUserPlan, deductUsage, refundUsage, createLimitExceededResponse } from "../_shared/plan-middleware.ts";
 
 
@@ -204,6 +205,7 @@ serve(async (req) => {
     }
 
     if (!adminApiKey || !adminApiKey.startsWith("sk-") || adminApiKey.length <= 20) {
+      await reportAi(supabase, "key");
       return new Response(
         JSON.stringify({
           success: false,
@@ -270,6 +272,7 @@ serve(async (req) => {
     if (!response.ok) {
       const errorText = await response.text();
       console.error("OpenAI API error:", response.status, errorText);
+      await reportAi(supabase, aiProblem(response.status));
       if (response.status === 401) {
         throw new Error("Invalid OpenAI API key. Please update ext_ai_api_key in Admin → Extension Settings.");
       }
@@ -291,6 +294,7 @@ serve(async (req) => {
 
     const data = await response.json();
     responseContent = data.choices?.[0]?.message?.content || "";
+    await reportAi(supabase, responseContent ? null : "down");
 
     console.log("AI response content:", responseContent);
 

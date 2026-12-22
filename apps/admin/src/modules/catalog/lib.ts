@@ -1,4 +1,4 @@
-import { type RecommendationLabel } from "./types";
+import { type CatalogProduct, type RecommendationLabel } from "./types";
 
 /** Human labels + badge tones for engine recommendation tiers. */
 export const RECOMMENDATION_META: Record<RecommendationLabel, { label: string; badge: string }> = {
@@ -81,4 +81,18 @@ export function formatMoney(n: number | null | undefined): string {
 export function formatScore(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return "—";
   return (n * 100).toFixed(0);
+}
+
+/** Whether users see the product. Mirrors the filter on the user page. */
+export function isPublished(p: Pick<CatalogProduct, "is_active" | "status">): boolean {
+  return p.is_active && (p.status === "active" || p.status === "clearance");
+}
+
+/** What a product still needs before users may see it. Empty means ready. */
+export function publishProblems(p: { title: string; price: number; images: string[] }): string[] {
+  const missing: string[] = [];
+  if (!p.title.trim()) missing.push("a title");
+  if (p.images.length === 0) missing.push("at least one photo");
+  if (!(p.price > 0)) missing.push("a price above 0");
+  return missing;
 }

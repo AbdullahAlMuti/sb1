@@ -1,6 +1,6 @@
 import { resolveExtensionCors } from "../_shared/cors.ts";
 import { resolveExtensionOrLegacyAuth, requireFeatureEntitlement, createServiceClient } from "../_shared/extension-session.ts";
-import { isEbayOrderId, pickExistingOrder, resolveOrderStatus } from "../_shared/ebay-order-sync.ts";
+import { isEbayOrderId, ORDER_COLUMNS, planSave, RUN_ID } from "../_shared/ebay-order-sync.ts";
 import { checkRateLimit, getClientIp as getRateLimitIp, rateLimitResponse } from "../_shared/rate-limit.ts";
 
 interface EbayOrderPayload {
@@ -44,6 +44,10 @@ interface EbayOrderPayload {
 
 interface SyncRequest {
   orders: EbayOrderPayload[];
+  /** The account the sync was started for; saving to any other one is refused. */
+  expected_user_id?: string;
+  /** The full sync these orders belong to. Without it: one order, or an older extension. */
+  run_id?: string;
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -125,7 +129,15 @@ Deno.serve(async (req) => {
     if (!ipLimit.allowed) return rateLimitResponse(ipLimit, corsHeaders);
     
     // Authenticate using the shared dual-auth resolver
-    const authContext = await resolveExtensionOrLegacyAuth(supabase, req);
+    let authContext;
+    try {
+      authContext = await resolveExtensionOrLegacyAuth(supabase, req);
+    } catch {
+      return new Response(
+        JSON.stringify({ success: false, error: "Please sign in again." }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
     const userId = authContext.userId;
 
     console.log(`[sync-ebay-orders] Authenticated user: ${userId} (Mode: ${authContext.authMode})`);
@@ -164,11 +176,25 @@ Deno.serve(async (req) => {
     
     const { orders } = body;
 
-    if (!orders || !Array.isArray(orders)) {
-      console.error("[sync-ebay-orders] Invalid payload: orders array required");
-      await logSyncEvent(supabase, userId, 'error', 'backend_sync', 'validation_failed', null, { reason: 'orders array required' });
+    if (body.expected_user_id && body.expected_user_id !== userId) {
       return new Response(
-        JSON.stringify({ success: false, error: "Invalid payload: orders array required" }),
+        JSON.stringify({ success: false, error: "The signed-in account changed" }),
+        { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    if (body.run_id !== undefined && !RUN_ID.test(String(body.run_id))) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Invalid run_id" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    if (!Array.isArray(orders) || orders.length > 500) {
+      console.error("[sync-ebay-orders] Invalid payload: orders array required (max 500)");
+      await logSyncEvent(supabase, userId, 'error', 'backend_sync', 'validation_failed', null, { reason: 'orders array required (max 500)' });
+      return new Response(
+        JSON.stringify({ success: false, error: "Invalid payload: orders array required (max 500)" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
@@ -183,191 +209,74 @@ Deno.serve(async (req) => {
     }
 
     console.log(`[sync-ebay-orders] Processing ${orders.length} orders`);
-    await logSyncEvent(supabase, userId, 'info', null, 'orders_upsert_started', orders.length, { count: orders.length });
+    await logSyncEvent(supabase, userId, 'info', null, 'orders_upsert_started', null, { count: orders.length });
 
     let synced = 0;
     let updated = 0;
+    let unchanged = 0;
     let skipped = 0;
-    const errors: string[] = [];
+    let failed = 0;
+    const now = new Date().toISOString();
 
-    // Helper to parse date strings accurately
-    const parseDate = (dateStr?: string): string | null => {
-      if (!dateStr) return null;
-      try {
-        const standardDate = new Date(dateStr);
-        if (!isNaN(standardDate.getTime())) return standardDate.toISOString();
-
-        // Handle eBay CSV formats (e.g. Jan-25-26)
-        const months: Record<string, number> = {
-          jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
-          jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11
-        };
-
-        const cleanStr = dateStr.trim().toLowerCase().replace(/,/g, '');
-        const parts = cleanStr.split(/[- /]+/);
-
-        if (parts.length >= 3) {
-          let [day, month, year]: any[] = [0, 0, 0];
-          let matched = false;
-
-          if (months[parts[0]] !== undefined) { // MMM-DD-YY
-            month = months[parts[0]]; day = parseInt(parts[1], 10); year = parseInt(parts[2], 10); matched = true;
-          } else if (months[parts[1]] !== undefined) { // DD-MMM-YY
-            day = parseInt(parts[0], 10); month = months[parts[1]]; year = parseInt(parts[2], 10); matched = true;
-          }
-
-          if (matched && !isNaN(day) && !isNaN(month) && !isNaN(year)) {
-            if (year < 100) year += 2000;
-            const d = new Date(Date.UTC(year, month, day));
-            return isNaN(d.getTime()) ? null : d.toISOString();
-          }
-        }
-        return null;
-      } catch {
-        return null;
-      }
-    };
-
-    // Robust numeric parsing
-    const parseNumber = (val?: any): number | null => {
-      if (val === undefined || val === null || val === "") return null;
-      if (typeof val === "number") return val;
-      const num = parseFloat(String(val).replace(/[^0-9.-]/g, ""));
-      return isNaN(num) ? null : num;
-    };
-
+    // Last one wins if an order appears twice in the same request.
+    const incoming = new Map<string, EbayOrderPayload>();
     for (const order of orders) {
-      try {
-        if (!isEbayOrderId(order.ebay_order_id)) {
-          skipped++;
-          continue;
-        }
-
-        const transactionAmount = parseNumber(order.total_amount);
-        const shippingCost = parseNumber(order.shipping_cost);
-        const adFee = parseNumber(order.ad_fee);
-        const addFee = parseNumber(order.add_fee);
-        const netProfit = parseNumber(order.net_profit);
-
-        // Sent only when known, so older extension versions never blank them.
-        const shipment: Record<string, string> = {};
-        const shippedAt = parseDate(order.shipped_on_date);
-        if (shippedAt) shipment.shipped_at = shippedAt;
-        if (order.tracking_number) shipment.tracking_number = String(order.tracking_number).slice(0, 200);
-
-        const orderData = {
-          user_id: userId,
-          ebay_order_id: order.ebay_order_id,
-          sales_record_number: order.sales_record_number || null,
-          buyer_name: order.buyer_name || null,
-          buyer_username: order.buyer_username || null,
-          buyer_email: order.buyer_email || null,
-          order_date: parseDate(order.order_date) || parseDate(order.date_sold) || new Date().toISOString(),
-          order_status: resolveOrderStatus(order.order_status, transactionAmount) ?? "paid",
-          total_amount: transactionAmount,
-          subtotal: parseNumber(order.subtotal),
-          currency: order.currency || "USD",
-          shipping_address: order.shipping_address || null,
-          line_items: order.line_items || null,
-          platform: order.platform || "eBay",
-          item_number: order.item_number || null,
-          item_title: order.item_title || null,
-          custom_label: order.custom_label || null,
-          quantity: parseNumber(order.quantity) || 1,
-          sold_via: order.sold_via || null,
-          discount_info: order.discount_info || null,
-          ship_by_date: parseDate(order.ship_by_date),
-          date_sold: parseDate(order.date_sold),
-          date_paid: parseDate(order.date_paid),
-          buyer_zip: order.buyer_zip || null,
-          item_image_url: order.item_image_url || null,
-          shipping_cost: shippingCost,
-          ad_fee: adFee,
-          transaction_id: order.transaction_id || null,
-          add_fee: addFee,
-          net_profit: netProfit,
-          delivery_date: parseDate(order.delivery_date),
-          synced_at: new Date().toISOString(),
-          deleted_at: null,
-          ...shipment,
-        };
-
-        const { data: sameOrder, error: lookupError } = await supabase
-          .from("ebay_orders")
-          .select("id, sales_record_number, order_status")
-          .eq("user_id", userId)
-          .eq("ebay_order_id", order.ebay_order_id)
-          .order("created_at", { ascending: true });
-        if (lookupError) throw lookupError;
-
-        const existing = pickExistingOrder(sameOrder ?? [], order.sales_record_number);
-
-        if (existing) {
-          console.log(`[sync-debug] Duplicate found for ${order.ebay_order_id} (Sale: ${order.sales_record_number || 'N/A'}) - Updating`);
-          // PROTECTION: Only update fields that were actually provided in the payload
-          // to avoid nulling out existing data (like buyer info from CSV sync)
-          const updateData: any = { synced_at: new Date().toISOString(), ...shipment };
-          const status = resolveOrderStatus(order.order_status, transactionAmount, existing.order_status);
-          if (status) updateData.order_status = status;
-
-          // Map of fields to check and update if present in the payload
-          const fieldsToUpdate = [
-            'sales_record_number', 'buyer_name', 'buyer_username', 'buyer_email',
-            'total_amount', 'subtotal', 'currency',
-            'shipping_address', 'line_items', 'item_number', 'item_title',
-            'custom_label', 'quantity', 'sold_via', 'discount_info',
-            'buyer_zip', 'item_image_url', 'shipping_cost', 'ad_fee',
-            'transaction_id', 'add_fee', 'date_paid', 'ship_by_date', 'net_profit', 'delivery_date'
-          ];
-
-          for (const key of fieldsToUpdate) {
-            const val = (order as any)[key];
-            if (val !== undefined && val !== null && val !== "") {
-              if (key.includes('date') || key.includes('_by_') || key === 'date_sold' || key === 'date_paid') {
-                const parsed = parseDate(val);
-                if (parsed) updateData[key] = parsed;
-              } else if (typeof val === 'number' || key.includes('amount') || key.endsWith('_cost') || key.endsWith('_fee')) {
-                const num = parseNumber(val);
-                if (num !== null) updateData[key] = num;
-              } else {
-                updateData[key] = val;
-              }
-            }
-          }
-
-          // Special handling for order_date which is required but might be in different payload keys
-          const oDate = parseDate(order.order_date) || parseDate(order.date_sold);
-          if (oDate) updateData.order_date = oDate;
-
-          const { error: err } = await supabase
-            .from("ebay_orders")
-            .update(updateData)
-            .eq("id", existing.id);
-
-          if (err) throw err;
-          updated++;
-        } else {
-          const { error: err } = await supabase
-            .from("ebay_orders")
-            .insert(orderData);
-          if (err) throw err;
-          synced++;
-        }
-      } catch (err: any) {
-        console.error(`[sync-ebay-orders] Order ${order.ebay_order_id} failed:`, err.message);
-        errors.push(`${order.ebay_order_id}: sync_failed`);
-        skipped++;
-        // Log individual upsert failure (using database category)
-        await logSyncEvent(supabase, userId, 'error', 'database', 'database_upsert_failed', { ebay_order_id: order.ebay_order_id }, { error: 'order_upsert_failed' });
-      }
+      if (isEbayOrderId(order?.ebay_order_id)) incoming.set(order.ebay_order_id, order);
+      else skipped++;
     }
 
-    await logSyncEvent(supabase, userId, errors.length > 0 ? 'warning' : 'success', null, 'orders_upsert_completed', null, { 
-      synced, updated, skipped, error_count: errors.length 
+    const storedRows = async (ids: string[]) => {
+      const byId = new Map<string, any[]>();
+      const { data, error } = await supabase
+        .from("ebay_orders")
+        .select(ORDER_COLUMNS)
+        .eq("user_id", userId)
+        .in("ebay_order_id", ids)
+        .order("created_at", { ascending: true });
+      if (error) throw error;
+      for (const row of (data ?? []) as any[]) byId.set(row.ebay_order_id, [...(byId.get(row.ebay_order_id) ?? []), row]);
+      return byId;
+    };
+
+    // Planned here, written by the database in one go: it first checks that this run is
+    // still the current one, so a run that was replaced cannot write anything.
+    const save = async (list: EbayOrderPayload[], again: boolean): Promise<boolean> => {
+      const stored = await storedRows(list.map((o) => o.ebay_order_id));
+      const plan = planSave(list, stored, userId, now);
+      const { data, error } = await supabase.rpc("save_ebay_orders", {
+        p_user_id: userId,
+        p_run_id: body.run_id ?? null,
+        p_new: plan.fresh,
+        p_changed: plan.changed,
+      });
+      if (error) throw error;
+      if (data.status === "lost") return false;
+      synced += data.added;
+      updated += data.updated;
+      unchanged += plan.unchanged;
+      failed += data.failed;
+      // Another request saved these a moment ago: compare with the stored rows once more.
+      const late = list.filter((o) => data.exists.includes(o.ebay_order_id));
+      if (late.length === 0) return true;
+      if (again) return save(late, false);
+      failed += late.length;
+      return true;
+    };
+
+    if (incoming.size > 0 && !(await save([...incoming.values()], true))) {
+      await logSyncEvent(supabase, userId, 'info', null, 'sync_replaced_by_newer_run');
+      return new Response(
+        JSON.stringify({ success: false, error: "Another sync took over" }),
+        { status: 423, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    await logSyncEvent(supabase, userId, failed > 0 ? 'warning' : 'success', null, 'orders_upsert_completed', null, { 
+      synced, updated, unchanged, skipped, error_count: failed 
     });
 
     return new Response(
-      JSON.stringify({ success: true, synced, updated, skipped, errors: errors.length > 0 ? errors : undefined }),
+      JSON.stringify({ success: true, synced, updated, unchanged, skipped, failed }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
 

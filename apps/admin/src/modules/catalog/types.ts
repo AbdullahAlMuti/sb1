@@ -69,6 +69,13 @@ export interface CatalogProduct {
   exclude_from_auto: boolean;
   low_stock_threshold: number;
   archived_at: string | null;
+  // user-facing cost and delivery facts (migration 20261223120000)
+  user_cost?: number | null;
+  ship_from?: string | null;
+  handling_days?: number | null;
+  delivery_min_days?: number | null;
+  delivery_max_days?: number | null;
+  return_days?: number | null;
   /** One-to-one embed (product_scores PK = product id). */
   product_scores?: ProductScore | null;
 }

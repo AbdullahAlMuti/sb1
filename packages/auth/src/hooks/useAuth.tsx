@@ -3,6 +3,7 @@ import { User, Session } from '@supabase/supabase-js';
 import { supabase, getFunctionErrorMessage } from '@repo/api-client/supabase/client';
 import { toast } from 'sonner';
 import { clearPlanIntent } from '../lib/planIntent';
+import { forgetAccess } from '../lib/rememberedAccess';
 
 interface Profile {
   id: string;
@@ -404,6 +405,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfile(null);
     setRoles([]);
     clearPlanIntent();
+    forgetAccess();
     toast.success('Signed out successfully');
   };
 

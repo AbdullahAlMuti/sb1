@@ -25,7 +25,8 @@ const BULK_LOCK_KEY   = 'bulkUploadLock';
 const BULK_ALARM_NEXT = 'ss-bulk-next';
 const BULK_ALARM_RESUME = 'ss-bulk-resume';
 
-const SCRAPE_TIMEOUT_MS  = 90 * 1000;   // variant scrape clicks through options — give it room
+// Variant scan budget is 75s (amazon-scraper-v2) + page load + pricing.
+const SCRAPE_TIMEOUT_MS  = 150 * 1000;
 const UPLOAD_TIMEOUT_MS  = 5 * 60 * 1000;
 const LOCK_STALE_MS      = 5 * 60 * 1000;
 
@@ -278,13 +279,18 @@ async function processNextBulkItem() {
       // 3. Duplicate pre-check — bulk runs unattended, so skip instead of modal.
       const dupId = product.parentAsin || product.asin || product.sourceId || null;
       if (dupId && typeof AuthHelper !== 'undefined') {
-        try {
-          const dupResp = await AuthHelper.callEdgeFunction('check-duplicate', { asin: dupId });
-          if (dupResp && dupResp.data && dupResp.data.duplicate) {
-            await finishItem(item.id, { status: 'skipped', error: 'Already listed (duplicate supplier ID)' });
-            return scheduleNext();
-          }
-        } catch (_) { /* fail-open like the panel path */ }
+        const dupResp = await AuthHelper.callEdgeFunction('check-duplicate', { asin: dupId });
+        if (!dupResp || dupResp.error || !dupResp.data || typeof dupResp.data.duplicate !== 'boolean') {
+          // Fail closed: an unattended run must not double-list because the
+          // duplicate check was down.
+          throw new Error('Duplicate check could not run (' + ((dupResp && dupResp.error) || 'no response') + ') — item not listed');
+        }
+        if (dupResp.data.duplicate) {
+          await finishItem(item.id, { status: 'skipped', error: 'Already listed (duplicate supplier ID)' });
+          return scheduleNext();
+        }
+        // Verified here — the uploader need not ask again.
+        product = { ...product, forceDuplicateOverride: true };
       }
 
       // 4. Data priority: user-edited dashboard overrides win over scraped data.
@@ -391,7 +397,9 @@ function scrapeSupplierProduct(url, settings) {
       if (done) return;
       done = true;
       cleanup();
-      reject(new Error('Scraping timed out — page stuck, blocked, or CAPTCHA'));
+      // Wording matters: bulk-core pauses the WHOLE job on blocking errors, and
+      // a plain timeout on one slow page must only fail that one item.
+      reject(new Error(window.SSBulkCore.SCRAPE_TIMEOUT_MESSAGE));
     }, SCRAPE_TIMEOUT_MS);
 
     chrome.tabs.create({ url, active: true }, (tab) => {
@@ -496,7 +504,32 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === BULK_ALARM_NEXT || alarm.name === BULK_ALARM_RESUME) {
     processNextBulkItem();
   }
+  if (window.SSSyncQueue && alarm.name === window.SSSyncQueue.ALARM) {
+    flushListingSyncQueue();
+  }
 });
+
+// Retry parked dashboard syncs (see background/sync-queue.js).
+async function flushListingSyncQueue() {
+  try {
+    const out = await window.SSSyncQueue.flush(
+      (payload) => postCreateListing(payload, 'sync-queue', { fromQueue: true })
+    );
+    if (out.sent) console.log(`[listing-sync] retry queue: ${out.sent} synced, ${out.remaining} remaining`);
+  } catch (e) {
+    console.warn('[listing-sync] retry queue flush failed:', e?.message || e);
+  }
+}
+
+// A restart must not strand queued syncs until the next failure.
+(async () => {
+  try {
+    if (!window.SSSyncQueue) return;
+    const data = await chrome.storage.local.get(window.SSSyncQueue.STORAGE_KEY);
+    const q = data[window.SSSyncQueue.STORAGE_KEY];
+    if (Array.isArray(q) && q.length) chrome.alarms.create(window.SSSyncQueue.ALARM, { delayInMinutes: 1 });
+  } catch (_) { /* non-fatal */ }
+})();
 
 // On SW (re)start: recover a persisted running job. Items stuck mid-flight are
 // requeued (scraping) or failed with guidance (uploading — ambiguous outcome).
@@ -569,7 +602,7 @@ async function recordListingSyncError({ source = 'background', status = null, er
   }
 }
 
-async function postCreateListing(payload, source = 'background') {
+async function postCreateListing(payload, source = 'background', opts = {}) {
   if (typeof AuthHelper === 'undefined') {
     const error = 'AuthHelper is not defined.';
     await recordListingSyncError({ source, status: 500, error, payload });
@@ -583,7 +616,17 @@ async function postCreateListing(payload, source = 'background') {
   if (response.error) {
     const error = response.error || `create-listing failed with HTTP ${status}`;
     await recordListingSyncError({ source, status, error, details: data, payload });
-    return { success: false, source, status, error, details: data };
+    const failure = { success: false, source, status, error, details: data, retryAfter: response.retryAfter || null };
+    // The listing may already exist on eBay — park transient failures for an
+    // automatic retry instead of losing the dashboard row.
+    if (!opts.fromQueue && window.SSSyncQueue) {
+      try {
+        failure.queued = await window.SSSyncQueue.add(payload, failure);
+      } catch (e) {
+        console.warn('[listing-sync] could not queue retry:', e?.message || e);
+      }
+    }
+    return failure;
   }
 
   return {

@@ -60,6 +60,9 @@ function Overview({ userId }: { userId: string }) {
           <h1 className="font-[inherit] text-lg font-semibold leading-7">Overview</h1>
           <p className="min-h-5 text-[13px] leading-5 text-foreground/65">
             {start && (neverSynced ? "No orders synced yet" : freshness(start))}
+            {!neverSynced && start?.sync?.mode === "off" && !errorCode && (
+              <> Automatic sync is off. <Link to={SYNC_SETTINGS} className={linkClass}>Turn on</Link></>
+            )}
             {start && tasks.map(({ text, to }) => (
               <span key={to}> · <Link to={to} className="whitespace-nowrap underline decoration-foreground/30 underline-offset-4 hover:text-foreground hover:decoration-current">{text}</Link></span>
             ))}

@@ -1,37 +1,35 @@
-import { useState } from "react";
+import { Suspense, useEffect } from "react";
 import { Outlet } from "react-router-dom";
-import { Sheet, SheetContent } from "@repo/ui/components/ui/sheet";
-import { cn } from "@repo/ui/lib/utils";
-import { AdminSidebar } from "./AdminSidebar";
-import { AdminTopbar } from "./AdminTopbar";
+import { Skeleton } from "@repo/ui/components/ui/skeleton";
+import { preloadPages } from "@/app/routes";
+import { AdminNav } from "./AdminNav";
+
+function PageLoading() {
+  return (
+    <div className="space-y-4" role="status" aria-busy="true">
+      <Skeleton className="h-7 w-40" />
+      <Skeleton className="h-28 w-full rounded-xl" />
+      <Skeleton className="h-72 w-full rounded-xl" />
+      <span className="sr-only">Loading</span>
+    </div>
+  );
+}
 
 export function AdminLayout() {
-  const [collapsed, setCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
+  // Fetch the other pages once this one is up, so a menu click never waits for code.
+  useEffect(() => {
+    const t = setTimeout(preloadPages, 1500);
+    return () => clearTimeout(t);
+  }, []);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-950">
-      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <SheetContent side="left" className="w-[280px] border-0 p-0 sm:max-w-none">
-          <AdminSidebar
-            collapsed={false}
-            mobile
-            onToggleCollapsed={() => undefined}
-            onNavigate={() => setMobileOpen(false)}
-          />
-        </SheetContent>
-      </Sheet>
-
-      <div className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:block">
-        <AdminSidebar collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} />
-      </div>
-
-      <div className={cn("min-h-screen transition-[padding] duration-300 lg:pl-[260px]", collapsed && "lg:pl-[84px]")}>
-        <AdminTopbar onOpenMobileSidebar={() => setMobileOpen(true)} />
-        <main className="mx-auto w-full max-w-[1800px] px-4 py-5 sm:px-5 lg:px-6">
+    <div className="min-h-screen bg-muted/40 text-[13px] text-foreground md:pl-52">
+      <AdminNav />
+      <main className="w-full min-w-0 px-4 pb-10 pt-5 sm:px-6">
+        <Suspense fallback={<PageLoading />}>
           <Outlet />
-        </main>
-      </div>
+        </Suspense>
+      </main>
     </div>
   );
 }

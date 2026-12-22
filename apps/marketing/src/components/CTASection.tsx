@@ -18,8 +18,6 @@ const CTASection = () => {
       <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap", marginTop: 34 }}>
         <a
           href={finalCta.primaryCta.href}
-          target="_blank"
-          rel="noopener noreferrer"
           style={{
             fontSize: 16, fontWeight: 600, color: "#fff", background: "#1f1d1a",
             padding: "14px 26px", borderRadius: 11, textDecoration: "none",
