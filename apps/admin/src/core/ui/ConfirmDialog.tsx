@@ -79,14 +79,14 @@ export function ConfirmDialog({
         </AlertDialogHeader>
 
         {impact && (
-          <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <div className="rounded-md border border-border bg-muted px-3 py-2 text-[13px]">
             {impact}
           </div>
         )}
 
         {reasonRequired && (
           <div className="space-y-2">
-            <Label htmlFor="confirm-reason">Reason (required, logged to audit)</Label>
+            <Label htmlFor="confirm-reason">Reason (saved in the audit log)</Label>
             <Textarea
               id="confirm-reason"
               value={reason}

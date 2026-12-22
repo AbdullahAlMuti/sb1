@@ -23,6 +23,7 @@ import Orders from "./pages/dashboard/Orders";
 import EbayOrders from "./pages/dashboard/EbayOrders";
 import Listings from "./pages/dashboard/Listings";
 import NewListing from "./pages/dashboard/NewListing";
+import { FeatureGate } from "./components/FeatureGate";
 import BulkLister from "./pages/dashboard/BulkLister";
 import ExtensionConnect from "./pages/dashboard/ExtensionConnect";
 import DashboardSettings from "./pages/dashboard/Settings";
@@ -174,13 +175,13 @@ const EbayRoutes = () => (
       <Route path="overview" element={<Dashboard />} />
       <Route path="listings" element={<Listings />} />
       <Route path="listings/new" element={<NewListing />} />
-      <Route path="bulk-lister" element={<BulkLister />} />
+      <Route path="bulk-lister" element={<FeatureGate flag="bulk_lister"><BulkLister /></FeatureGate>} />
       <Route path="orders" element={<EbayOrders />} />
       {/* Legacy generic-dashboard alias for eBay orders */}
       <Route path="ebay-orders" element={<Navigate to="../orders" replace />} />
-      <Route path="auto-orders" element={<Orders />} />
+      <Route path="auto-orders" element={<FeatureGate flag="auto_orders"><Orders /></FeatureGate>} />
       <Route path="product-research" element={<ProductResearch />} />
-      <Route path="must-sell" element={<MustSellItems />} />
+      <Route path="must-sell" element={<FeatureGate flag="top_selling_products"><MustSellItems /></FeatureGate>} />
       <Route path="profitable-products" element={<ProfitableProducts />} />
       <Route path="calculator" element={<EbayProfitCalculator />} />
       <Route path="calculator/:supplier" element={<EbayProfitCalculator />} />

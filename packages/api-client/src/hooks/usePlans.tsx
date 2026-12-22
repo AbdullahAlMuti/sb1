@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@repo/api-client/supabase/client';
+import { planBullets, type PlanRules } from '@repo/config/features';
 
 export interface PlanFeature {
   id: string;
@@ -85,9 +86,8 @@ export function usePlans() {
           display_name: plan.display_name || plan.name,
           price_monthly: plan.price_monthly || 0,
           price_yearly: plan.price_yearly || 0,
-          features: Array.isArray(plan.features)
-            ? (plan.features as unknown as string[])
-            : [],
+          // What the plan really includes, so the card can't promise something else.
+          features: planBullets(plan as unknown as PlanRules & { features?: string[] | null }),
           plan_features: sortedFeatures,
           stripe_price_id_monthly: plan.stripe_price_id_monthly,
           stripe_price_id_yearly: plan.stripe_price_id_yearly,

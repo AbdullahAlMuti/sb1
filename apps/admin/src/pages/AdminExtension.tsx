@@ -1,34 +1,33 @@
 import { useState, useEffect } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@repo/ui/components/ui/card";
 import { Button } from "@repo/ui/components/ui/button";
 import { Input } from "@repo/ui/components/ui/input";
 import { Textarea } from "@repo/ui/components/ui/textarea";
 import { Label } from "@repo/ui/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@repo/ui/components/ui/select";
-import { Badge } from "@repo/ui/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@repo/ui/components/ui/tabs";
 import { toast } from "sonner";
 import { supabase } from "@repo/api-client/supabase/client";
 import DOMPurify from "dompurify";
-import { Save, Key, Brain, Wand2, RefreshCw, FileText, Eye, EyeOff, FlaskConical, Loader2, Copy, Check, Zap, CheckCircle, XCircle, ShieldCheck, ClipboardList, Bot } from "lucide-react";
+import { Save, Key, Wand2, RefreshCw, FileText, Eye, EyeOff, Loader2, Copy, Check, Zap, CheckCircle, XCircle } from "lucide-react";
+import { PageHeader } from "@/core/ui/PageHeader";
 import AdminExtensionControl from "./AdminExtensionControl";
 import AdminPromptsPage from "@/modules/content/prompts";
 import AdminDescriptionConfig from "./AdminDescriptionConfig";
 
-/* ─── Supabase Design Tokens ─── */
+/* Theme tokens, so inline styles follow light and dark. */
 const sb = {
-  primary: "#3ecf8e",
-  primaryDeep: "#24b47e",
-  ink: "#171717",
-  inkMute: "#707070",
-  inkFaint: "#b2b2b2",
-  canvas: "#ffffff",
-  canvasSoft: "#fafafa",
-  canvasNight: "#1c1c1c",
-  hairline: "#dfdfdf",
-  hairlineCool: "#ededed",
-  onPrimary: "#171717",
-  onDark: "#ffffff",
+  primary: "hsl(var(--primary))",
+  primaryDeep: "hsl(var(--foreground))",
+  ink: "hsl(var(--foreground))",
+  inkMute: "hsl(var(--muted-foreground))",
+  inkFaint: "hsl(var(--muted-foreground))",
+  canvas: "hsl(var(--card))",
+  canvasSoft: "hsl(var(--muted))",
+  canvasNight: "hsl(var(--muted))",
+  hairline: "hsl(var(--border))",
+  hairlineCool: "hsl(var(--border))",
+  onPrimary: "hsl(var(--primary-foreground))",
+  onDark: "hsl(var(--foreground))",
 } as const;
 
 interface ExtensionSettings {
@@ -37,9 +36,6 @@ interface ExtensionSettings {
   model: string;
   title_prompt: string;
   description_prompt: string;
-  enable_auto_scrape: boolean;
-  scrape_delay_ms: number;
-  max_titles_count: number;
 }
 
 interface TestProduct {
@@ -129,9 +125,6 @@ const DEFAULT_SETTINGS: ExtensionSettings = {
   model: 'google/gemini-2.5-flash',
   title_prompt: DEFAULT_TITLE_PROMPT,
   description_prompt: DEFAULT_DESCRIPTION_PROMPT,
-  enable_auto_scrape: true,
-  scrape_delay_ms: 1000,
-  max_titles_count: 3,
 };
 
 const SAMPLE_PRODUCT: TestProduct = {
@@ -212,6 +205,7 @@ export default function AdminExtension() {
   const [testingApiKey, setTestingApiKey] = useState(false);
   const [apiKeyStatus, setApiKeyStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [showApiKey, setShowApiKey] = useState(false);
+  const [hasSavedKey, setHasSavedKey] = useState(false);
   
   // Test feature state
   const [testProduct, setTestProduct] = useState<TestProduct>(SAMPLE_PRODUCT);
@@ -227,16 +221,21 @@ export default function AdminExtension() {
 
   const fetchSettings = async () => {
     try {
-      const { data, error } = await supabase
-        .from('admin_settings')
-        .select('key, value')
-        .in('key', [
-          'ext_ai_provider', 'ext_ai_api_key', 'ext_ai_model', 
-          'ext_title_prompt', 'ext_description_prompt',
-          'ext_enable_auto_scrape', 'ext_scrape_delay_ms', 'ext_max_titles_count'
-        ]);
+      // The saved API key never leaves the database: only ask whether there is one.
+      const [{ data, error }, savedKey] = await Promise.all([
+        supabase
+          .from('admin_settings')
+          .select('key, value')
+          .in('key', ['ext_ai_provider', 'ext_ai_model', 'ext_title_prompt', 'ext_description_prompt']),
+        supabase
+          .from('admin_settings')
+          .select('id', { count: 'exact', head: true })
+          .eq('key', 'ext_ai_api_key')
+          .neq('value', ''),
+      ]);
 
       if (error) throw error;
+      setHasSavedKey((savedKey.count ?? 0) > 0);
 
       if (data && data.length > 0) {
         const settingsMap: Record<string, string> = {};
@@ -246,13 +245,10 @@ export default function AdminExtension() {
 
         setSettings({
           api_provider: settingsMap['ext_ai_provider'] || DEFAULT_SETTINGS.api_provider,
-          api_key: settingsMap['ext_ai_api_key'] || '',
+          api_key: '',
           model: settingsMap['ext_ai_model'] || DEFAULT_SETTINGS.model,
           title_prompt: settingsMap['ext_title_prompt'] || DEFAULT_SETTINGS.title_prompt,
           description_prompt: settingsMap['ext_description_prompt'] || DEFAULT_SETTINGS.description_prompt,
-          enable_auto_scrape: settingsMap['ext_enable_auto_scrape'] === 'true',
-          scrape_delay_ms: parseInt(settingsMap['ext_scrape_delay_ms']) || DEFAULT_SETTINGS.scrape_delay_ms,
-          max_titles_count: parseInt(settingsMap['ext_max_titles_count']) || DEFAULT_SETTINGS.max_titles_count,
         });
       }
     } catch (error) {
@@ -284,18 +280,21 @@ export default function AdminExtension() {
   };
 
   const handleSave = async () => {
+    const newKey = settings.api_key.trim();
     setSaving(true);
     try {
       await Promise.all([
         saveSetting('ext_ai_provider', settings.api_provider),
-        saveSetting('ext_ai_api_key', settings.api_key),
+        // An empty field means the saved key stays as it is.
+        ...(newKey ? [saveSetting('ext_ai_api_key', newKey)] : []),
         saveSetting('ext_ai_model', settings.model),
         saveSetting('ext_title_prompt', settings.title_prompt),
         saveSetting('ext_description_prompt', settings.description_prompt),
-        saveSetting('ext_enable_auto_scrape', settings.enable_auto_scrape.toString()),
-        saveSetting('ext_scrape_delay_ms', settings.scrape_delay_ms.toString()),
-        saveSetting('ext_max_titles_count', settings.max_titles_count.toString()),
       ]);
+      if (newKey) {
+        setHasSavedKey(true);
+        setSettings((s) => ({ ...s, api_key: '' }));
+      }
       toast.success('Extension settings saved successfully');
     } catch (error) {
       console.error('Error saving settings:', error);
@@ -455,8 +454,8 @@ export default function AdminExtension() {
   const getRankBadge = (rank: string): React.CSSProperties => {
     switch (rank) {
       case 'best': return { ...pillGreen };
-      case 'recommended': return { ...pillSoft, background: "#e0f2fe", color: "#0369a1" };
-      case 'powerful': return { ...pillSoft, background: "#f3e8ff", color: "#7c3aed" };
+      case 'recommended': return pillSoft;
+      case 'powerful': return pillSoft;
       default: return pillSoft;
     }
   };
@@ -471,54 +470,22 @@ export default function AdminExtension() {
 
   return (
     <div style={{ fontFamily: "Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif", width: "100%" }}>
-      {/* ── Page Header ── */}
-      <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 32 }}>
-        <div style={{
-          width: 48, height: 48, borderRadius: 12,
-          background: sb.primary,
-          display: "flex", alignItems: "center", justifyContent: "center",
-          boxShadow: "0 1px 3px rgba(0,0,0,0.06)",
-        }}>
-          <Key style={{ width: 22, height: 22, color: sb.onPrimary }} />
-        </div>
-        <div>
-          <h1 style={{
-            fontSize: 28, fontWeight: 500, lineHeight: 1.2,
-            letterSpacing: -0.42, color: sb.ink, margin: 0,
-          }}>eBay Extension</h1>
-          <p style={{ ...captionStyle, marginTop: 2 }}>Configure API keys, prompts, and behavior for the Chrome extension</p>
-        </div>
-      </div>
-
-      {/* ── Tab Bar ── */}
-      <Tabs defaultValue="api" className="space-y-6">
-        <TabsList
-          className="grid w-full grid-cols-2 sm:grid-cols-4 lg:grid-cols-6"
-          style={{
-            width: "100%",
-            height: "auto",
-            background: sb.canvasSoft,
-            border: `1px solid ${sb.hairlineCool}`,
-            borderRadius: 8,
-            padding: 4,
-            gap: 4,
-          }}
-        >
+      <Tabs defaultValue="api" className="space-y-4">
+        <PageHeader title="Extension" description="The AI and the controls behind the Chrome extension" />
+        <TabsList className="h-auto w-full justify-start gap-5 overflow-x-auto rounded-none border-b border-border bg-transparent p-0">
           {[
-            { value: "api",    icon: Key,         label: "API Config" },
-            { value: "title-prompt",  icon: Wand2,       label: "Title Prompt" },
-            { value: "test",          icon: FlaskConical,label: "Test" },
-            { value: "control",       icon: ShieldCheck, label: "Control" },
-            { value: "prompts",       icon: Bot,         label: "Prompts" },
-            { value: "desc-config",   icon: ClipboardList, label: "Desc Config" },
-          ].map(({ value, icon: Icon, label }) => (
+            ["api", "AI provider"],
+            ["title-prompt", "Title prompt"],
+            ["desc-config", "Description"],
+            ["prompts", "Prompts"],
+            ["test", "Test"],
+            ["control", "Devices"],
+          ].map(([value, label]) => (
             <TabsTrigger
               key={value}
               value={value}
-              className="gap-1.5 data-[state=active]:shadow-sm py-2"
-              style={{ borderRadius: 6, fontSize: 13, fontWeight: 500 }}
+              className="h-12 rounded-none border-b-2 border-transparent bg-transparent px-0 text-[13px] text-muted-foreground shadow-none data-[state=active]:border-blue-600 data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none"
             >
-              <Icon style={{ width: 15, height: 15 }} />
               {label}
             </TabsTrigger>
           ))}
@@ -529,8 +496,7 @@ export default function AdminExtension() {
           <div style={sectionCard}>
             <div style={sectionHeader}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Brain style={{ width: 20, height: 20, color: sb.primary }} />
-                <h2 style={{ fontSize: 18, fontWeight: 500, color: sb.ink, margin: 0 }}>AI Provider Settings</h2>
+                <h2 style={{ fontSize: 14, fontWeight: 600, color: sb.ink, margin: 0 }}>AI Provider Settings</h2>
               </div>
               <p style={{ ...captionStyle, marginTop: 6 }}>Configure AI provider and credentials for the Chrome extension</p>
             </div>
@@ -598,10 +564,10 @@ export default function AdminExtension() {
                           setSettings({ ...settings, api_key: e.target.value });
                           setApiKeyStatus('idle');
                         }}
-                        placeholder="Enter your API key…"
+                        placeholder={hasSavedKey ? 'A key is saved. Type a new one to replace it' : 'Enter your API key…'}
                         style={{
                           borderRadius: 6,
-                          borderColor: apiKeyStatus === 'success' ? sb.primary : apiKeyStatus === 'error' ? '#ff2201' : sb.hairline,
+                          borderColor: apiKeyStatus === 'success' ? sb.primary : apiKeyStatus === 'error' ? 'hsl(var(--destructive))' : sb.hairline,
                           paddingRight: 40,
                           fontFamily: "ui-monospace, Menlo, Monaco, Consolas, monospace",
                           fontSize: 13,
@@ -626,7 +592,7 @@ export default function AdminExtension() {
                         ...outlineBtn,
                         minWidth: 140,
                         ...(apiKeyStatus === 'success' ? { borderColor: sb.primary, color: sb.primaryDeep } : {}),
-                        ...(apiKeyStatus === 'error' ? { borderColor: '#ff2201', color: '#ff2201' } : {}),
+                        ...(apiKeyStatus === 'error' ? { borderColor: 'hsl(var(--destructive))', color: 'hsl(var(--destructive))' } : {}),
                       }}
                     >
                       {testingApiKey ? (
@@ -641,7 +607,7 @@ export default function AdminExtension() {
                     </Button>
                   </div>
                   <p style={captionStyle}>
-                    Your API key is encrypted and stored securely. Test it before saving to verify it works.
+                    Test the key before you save it.
                   </p>
                 </div>
               )}
@@ -665,8 +631,7 @@ export default function AdminExtension() {
           <div style={sectionCard}>
             <div style={sectionHeader}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <Wand2 style={{ width: 20, height: 20, color: sb.primary }} />
-                <h2 style={{ fontSize: 18, fontWeight: 500, color: sb.ink, margin: 0 }}>Title Generation Prompt</h2>
+                <h2 style={{ fontSize: 14, fontWeight: 600, color: sb.ink, margin: 0 }}>Title Generation Prompt</h2>
               </div>
               <p style={{ ...captionStyle, marginTop: 6 }}>Customize the prompt used by the extension to generate product titles</p>
             </div>
@@ -719,8 +684,7 @@ export default function AdminExtension() {
             <div style={sectionCard}>
               <div style={sectionHeader}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <FlaskConical style={{ width: 20, height: 20, color: sb.primary }} />
-                  <h2 style={{ fontSize: 18, fontWeight: 500, color: sb.ink, margin: 0 }}>Sample Product Data</h2>
+                  <h2 style={{ fontSize: 14, fontWeight: 600, color: sb.ink, margin: 0 }}>Sample Product Data</h2>
                 </div>
                 <p style={{ ...captionStyle, marginTop: 6 }}>Enter product data to test title and description generation</p>
               </div>
@@ -837,8 +801,7 @@ export default function AdminExtension() {
               <div style={sectionCard}>
                 <div style={sectionHeader}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <Wand2 style={{ width: 20, height: 20, color: sb.primary }} />
-                    <h2 style={{ fontSize: 18, fontWeight: 500, color: sb.ink, margin: 0 }}>Generated Titles</h2>
+                    <h2 style={{ fontSize: 14, fontWeight: 600, color: sb.ink, margin: 0 }}>Generated Titles</h2>
                   </div>
                 </div>
                 <div style={sectionBody}>
@@ -884,8 +847,7 @@ export default function AdminExtension() {
               <div style={sectionCard}>
                 <div style={sectionHeader}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <FileText style={{ width: 20, height: 20, color: sb.primary }} />
-                    <h2 style={{ fontSize: 18, fontWeight: 500, color: sb.ink, margin: 0 }}>Generated Description</h2>
+                    <h2 style={{ fontSize: 14, fontWeight: 600, color: sb.ink, margin: 0 }}>Generated Description</h2>
                   </div>
                 </div>
                 <div style={sectionBody}>

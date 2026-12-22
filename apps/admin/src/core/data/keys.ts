@@ -39,6 +39,8 @@ export const keys = {
   extensionDevices: entity("extension_devices"),
   featureFlags: entity("app_feature_flags"),
   stripeEvents: entity("stripe_events"),
+  storeDesigns: entity("store_designs"),
+  shopifyPages: entity("shopify_page_settings"),
   overview: entity("admin_overview"),
 } as const;
 

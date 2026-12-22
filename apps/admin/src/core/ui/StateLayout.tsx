@@ -1,7 +1,7 @@
 import { type ReactNode } from "react";
-import { AlertCircle, Inbox, RefreshCw } from "lucide-react";
 import { Button } from "@repo/ui/components/ui/button";
 import { Skeleton } from "@repo/ui/components/ui/skeleton";
+import { Note } from "./Card";
 
 interface StateLayoutProps {
   isLoading?: boolean;
@@ -18,10 +18,7 @@ interface StateLayoutProps {
   children: ReactNode;
 }
 
-/**
- * The single wrapper for the four data states every admin view must handle:
- * loading, error, empty, success. Pages never hand-roll spinners or empty copy.
- */
+/** The single wrapper for the four data states: loading, error, empty, success. */
 export function StateLayout({
   isLoading,
   isError,
@@ -31,46 +28,33 @@ export function StateLayout({
   emptyTitle = "Nothing here yet",
   emptyDescription,
   emptyAction,
-  errorMessage = "Something went wrong while loading this data.",
+  errorMessage = "This could not be loaded.",
   children,
 }: StateLayoutProps) {
   if (isLoading) {
     return (
       <>{loading ?? (
-        <div className="space-y-3" role="status" aria-busy="true">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-12 w-full rounded-lg" />
-          ))}
+        <div className="space-y-3 p-4" role="status" aria-busy="true">
+          {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-9 w-full" />)}
+          <span className="sr-only">Loading</span>
         </div>
       )}</>
     );
   }
-
   if (isError) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-        <AlertCircle className="h-8 w-8 text-red-500" />
-        <p className="max-w-sm text-sm text-muted-foreground">{errorMessage}</p>
-        {onRetry && (
-          <Button variant="outline" size="sm" onClick={onRetry}>
-            <RefreshCw className="mr-2 h-4 w-4" />
-            Retry
-          </Button>
-        )}
-      </div>
+      <Note title={errorMessage}>
+        {onRetry && <Button variant="outline" size="sm" className="mt-3" onClick={onRetry}>Try again</Button>}
+      </Note>
     );
   }
-
   if (isEmpty) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-        <Inbox className="h-10 w-10 text-muted-foreground/50" />
-        <p className="text-sm font-medium text-foreground">{emptyTitle}</p>
-        {emptyDescription && <p className="max-w-sm text-xs text-muted-foreground">{emptyDescription}</p>}
-        {emptyAction && <div className="mt-2">{emptyAction}</div>}
-      </div>
+      <Note title={emptyTitle}>
+        {emptyDescription}
+        {emptyAction && <div className="mt-3">{emptyAction}</div>}
+      </Note>
     );
   }
-
   return <>{children}</>;
 }

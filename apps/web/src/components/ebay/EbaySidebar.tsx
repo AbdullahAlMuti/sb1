@@ -7,7 +7,6 @@ import {
   Gem,
   HelpCircle,
   LayoutDashboard,
-  ListPlus,
   LogOut,
   Package,
   Puzzle,
@@ -41,7 +40,6 @@ import {
 const EBAY_NAV_ITEMS = [
   { key: 'overview', path: '/dashboard/ebay', icon: LayoutDashboard, label: 'Overview' },
   { key: 'listings', path: '/dashboard/ebay/listings', icon: Package, label: 'Listings' },
-  { key: 'new-listing', path: '/dashboard/ebay/listings/new', icon: ListPlus, label: 'New Listing' },
   { key: 'bulk-lister', path: '/dashboard/ebay/bulk-lister', icon: Layers, label: 'Bulk Lister' },
   { key: 'listing-templates', path: '/dashboard/ebay/templates', icon: LayoutTemplate, label: 'Listing Template' },
   { key: 'orders', path: '/dashboard/ebay/orders', icon: ShoppingCart, label: 'eBay Orders' },

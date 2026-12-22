@@ -1,3 +1,4 @@
+import { hasFeature } from "../_shared/features.ts";
 import { resolveExtensionCors } from "../_shared/cors.ts";
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
@@ -158,128 +159,6 @@ async function resolveAuth(supabase: SupabaseClient, req: Request) {
   return { userId: data.user.id as string, workspaceId, profile, workspace: null, authMode: 'legacy_jwt' };
 }
 
-// ── feature entitlement ───────────────────────────────────────────────────────
-async function planAllowsFeature(supabase: SupabaseClient, planId: string, featureKey: string): Promise<boolean> {
-  const { data: plan } = await supabase
-    .from('plans')
-    .select('id, features, seo_enabled, auto_orders_enabled, is_trial')
-    .eq('id', planId)
-    .maybeSingle();
-
-  if (!plan) return false;
-
-  // Core features allowed for any active plan
-  if (featureKey === "ebay_listing_create" || featureKey === "listing_access") {
-    return true;
-  }
-
-  // Trial plans get access to all features to test the product
-  if (plan.is_trial) {
-    return true;
-  }
-
-  // SEO/AI tools based on plan flag
-  if (
-    featureKey === "description_generation" ||
-    featureKey === "title_generation" ||
-    featureKey === "seo_titles" ||
-    featureKey === "seo_descriptions"
-  ) {
-    if (plan.seo_enabled) return true;
-  }
-
-  // Order syncing/Auto-orders based on plan flag
-  if (
-    featureKey === "ebay_order_sync" ||
-    featureKey === "order_sync" ||
-    featureKey === "auto_orders"
-  ) {
-    if (plan.auto_orders_enabled) return true;
-  }
-
-  const { data: ent } = await supabase
-    .from('feature_entitlements')
-    .select('enabled')
-    .eq('feature_key', featureKey)
-    .eq('plan_id', plan.id)
-    .maybeSingle();
-
-  if (ent) return Boolean(ent.enabled);
-
-  const f = plan.features as any;
-  if (Array.isArray(f)) {
-    return f.includes(featureKey);
-  } else if (f && typeof f === "object") {
-    return Boolean(f[featureKey]);
-  }
-
-  return false;
-}
-
-async function requireFeatureEntitlement(supabase: SupabaseClient, userId: string, workspaceId: string | null, featureKey: string): Promise<boolean> {
-  let q = supabase.from('feature_overrides').select('enabled,expires_at').eq('feature_key', featureKey);
-  q = workspaceId ? q.or(`user_id.eq.${userId},workspace_id.eq.${workspaceId}`) : q.eq('user_id', userId);
-  const { data: overrides } = await q;
-  for (const ov of overrides || []) {
-    if (ov.expires_at && new Date(ov.expires_at).getTime() <= Date.now()) continue;
-    if (ov.enabled === false) return false;
-    if (ov.enabled === true) return true;
-  }
-
-  // Fetch all candidates in parallel: profiles.plan_id, user_plans, subscriptions
-  const [
-    profileRes,
-    userPlanRes,
-    subRes
-  ] = await Promise.all([
-    supabase.from('profiles').select('plan_id, is_active, account_status').eq('id', userId).maybeSingle(),
-    supabase.from('user_plans').select('plan_id, status').eq('user_id', userId).maybeSingle(),
-    workspaceId
-      ? supabase
-          .from('subscriptions')
-          .select('plan_id, status')
-          .eq('workspace_id', workspaceId)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-      : Promise.resolve({ data: null })
-  ]);
-
-  const profile = profileRes.data;
-  const userPlan = userPlanRes.data;
-  const subscription = subRes.data;
-
-  // Block suspended/banned/inactive profiles
-  if (profile?.is_active === false || ['Suspended', 'Banned'].includes(profile?.account_status || '')) {
-    return false;
-  }
-
-  let planId: string | null = null;
-  let isPlanActive = false;
-
-  // 1. Check workspace subscription
-  if (subscription && (subscription.status === 'active' || subscription.status === 'trialing')) {
-    planId = subscription.plan_id;
-    isPlanActive = true;
-  }
-
-  // 2. Check user plan
-  if (!isPlanActive && userPlan && (userPlan.status === 'active' || userPlan.status === 'trialing')) {
-    planId = userPlan.plan_id;
-    isPlanActive = true;
-  }
-
-  // 3. Fallback to profiles.plan_id if profile is active
-  if (!isPlanActive && profile && profile.plan_id) {
-    planId = profile.plan_id;
-    isPlanActive = true;
-  }
-
-  if (!isPlanActive || !planId) return false;
-
-  return planAllowsFeature(supabase, planId, featureKey);
-}
-
 // ── plan validation (listing count + credit) ──────────────────────────────────
 async function validateListingAllowed(supabase: SupabaseClient, userId: string): Promise<{ allowed: boolean; reason?: string; current?: number; limit?: number }> {
   const { data: profile } = await supabase.from('profiles').select('credits,plan_id').eq('id', userId).maybeSingle();
@@ -424,7 +303,7 @@ Deno.serve(async (req) => {
     const userOk = await checkRateLimit(svc, { bucket: 'create-listing:user', key: userId, limit: 120, windowSeconds: 60 });
     if (!userOk.allowed) return rateLimitResponse(userOk, corsHeaders);
 
-    const hasAccess = await requireFeatureEntitlement(svc, userId, auth.workspaceId, 'ebay_listing_create');
+    const hasAccess = await hasFeature(svc, userId, 'ebay_listing_create');
     if (!hasAccess) return json({ success: false, error: 'Feature not entitled or subscription inactive' }, 403);
 
     if (req.method !== 'POST') return json({ success: false, error: 'Method not allowed' }, 405);

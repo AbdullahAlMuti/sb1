@@ -227,20 +227,20 @@ export default function AdminDescriptionConfig() {
   }
 
   return (
-    <div className="space-y-6 w-full max-w-none p-4 md:p-6">
+    <div className="space-y-6 w-full">
       <PageHeader
-        title="Description Config"
-        description="Centrally control the structure, prompt templates, and sanitization rules for all generated eBay descriptions."
+        title="Description"
+        description="The parts, prompts and rules of every generated eBay description"
         icon={ClipboardList}
         actions={
         <div className="flex items-center gap-3">
-          <Badge variant="outline" className="px-3 py-1 font-semibold text-xs border-orange-200 text-orange-600 bg-orange-50 dark:bg-orange-950/20 dark:text-orange-400">
+          <Badge variant="outline" className="px-3 py-1 font-semibold text-xs">
             Version {version}
           </Badge>
           <Button 
             onClick={handleSave} 
             disabled={saving}
-            className="shadow-md bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-medium flex items-center gap-2"
+            className="flex items-center gap-2"
           >
             {saving ? (
               <RefreshCw className="animate-spin h-4 w-4" />
@@ -278,7 +278,7 @@ export default function AdminDescriptionConfig() {
                   onClick={addSection}
                   size="sm"
                   variant="outline"
-                  className="flex items-center gap-1 bg-white hover:bg-orange-50 border-orange-200 text-orange-600 font-medium"
+                  className="flex items-center gap-1  font-medium"
                 >
                   <Plus className="h-4 w-4" /> Add Section
                 </Button>
@@ -305,7 +305,7 @@ export default function AdminDescriptionConfig() {
                             variant="ghost"
                             disabled={idx === 0}
                             onClick={() => moveSection(idx, 'up')}
-                            className="h-8 w-8 text-muted-foreground hover:text-orange-500"
+                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
                           >
                             <ArrowUp className="h-4 w-4" />
                           </Button>
@@ -318,7 +318,7 @@ export default function AdminDescriptionConfig() {
                             variant="ghost"
                             disabled={idx === sections.length - 1}
                             onClick={() => moveSection(idx, 'down')}
-                            className="h-8 w-8 text-muted-foreground hover:text-orange-500"
+                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
                           >
                             <ArrowDown className="h-4 w-4" />
                           </Button>
@@ -597,7 +597,7 @@ export default function AdminDescriptionConfig() {
               <Card className="border border-border/80 shadow-sm bg-muted/20 sticky top-6">
                 <CardHeader className="pb-3 border-b border-border/60">
                   <CardTitle className="text-sm font-bold flex items-center gap-1.5">
-                    <Info className="h-4 w-4 text-orange-500" /> Prompt Variable Guide
+                    <Info className="h-4 w-4" /> Prompt Variable Guide
                   </CardTitle>
                   <CardDescription>Available parameters that will be interpolated dynamically by the Edge Function renderer.</CardDescription>
                 </CardHeader>

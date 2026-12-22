@@ -9,7 +9,7 @@ import { keys } from "@/core/data/keys";
  * detail snapshot so the UI never drifts.
  */
 function userInvalidation(userId: string) {
-  return [keys.users.all, keys.users.detail(userId)];
+  return [keys.users.all, keys.users.detail(userId), keys.audit.all];
 }
 
 export function usePlansList() {
@@ -61,45 +61,9 @@ export function useExtendSubscription(userId: string) {
   );
 }
 
-export function useUpdateLimits(userId: string) {
-  return useAdminMutation<
-    { maxListings: number; maxAutoOrders: number; creditsPerMonth: number; reason: string },
-    unknown
-  >(
-    ({ maxListings, maxAutoOrders, creditsPerMonth, reason }) =>
-      rpc("update_user_limits_admin", {
-        p_user_id: userId,
-        p_max_listings: maxListings,
-        p_max_auto_orders: maxAutoOrders,
-        p_credits_per_month: creditsPerMonth,
-        p_reason: reason,
-      }),
-    { invalidate: userInvalidation(userId), successMessage: "Limits overridden" },
-  );
-}
-
-export function useChangeRole(userId: string) {
-  return useAdminMutation<{ newRole: string }, unknown>(
-    ({ newRole }) => invokeFn("admin-update-role", { userId, newRole }),
-    { invalidate: userInvalidation(userId), successMessage: "Role updated" },
-  );
-}
-
 export function useVerifyEmail(userId: string) {
   return useAdminMutation<void, unknown>(() => invokeFn("admin-verify-email", { userId }), {
     invalidate: userInvalidation(userId),
     successMessage: "Email verified",
   });
-}
-
-/**
- * Queue a server-side order resync for the user by enqueuing a job in the
- * background_jobs queue (drained by queue-worker). This is the real mechanism —
- * not a no-op — though delivery depends on a worker picking up the job type.
- */
-export function useQueueResync(userId: string) {
-  return useAdminMutation<void, unknown>(
-    () => rpc("queue_user_order_resync_admin", { p_user_id: userId }),
-    { invalidate: userInvalidation(userId), successMessage: "Resync queued" },
-  );
 }

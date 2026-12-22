@@ -1,78 +1,74 @@
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ListChecks, Package, ShoppingCart, UserCheck, Users } from "lucide-react";
-import { MetricCard } from "@/components/admin-dashboard/MetricCard";
+import { Link } from "react-router-dom";
+import { format } from "date-fns";
+import { cardClass, CardHead, linkClass, Note, StatCard } from "@/core/ui/Card";
 import { PageHeader } from "@/core/ui/PageHeader";
 import { StateLayout } from "@/core/ui/StateLayout";
-import { count } from "@/core/data/resource";
-import { keys } from "@/core/data/keys";
+import { day, num } from "@/core/format";
+import { planName } from "@/modules/users/status";
+import { useUserCounts, useUsers } from "@/modules/users/useUsers";
+import { syncProblemsQuery } from "./useOverview";
 
-/**
- * Operator overview: real numbers only. No fabricated trends, sparklines, or
- * "7 payment failures" placeholders — every figure traces to a query, and a
- * metric we can't source honestly is simply not shown.
- */
-function useOverviewStats() {
-  return useQuery({
-    queryKey: keys.overview.all,
-    queryFn: async () => {
-      const since24h = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-      const [totalUsers, activeUsers, listings, orders, queuedJobs, syncErrors24h] = await Promise.all([
-        count("profiles"),
-        count("profiles", { is_active: true }),
-        count("listings"),
-        count("ebay_orders"),
-        count("background_jobs", { status: "queued" }).catch(() => 0),
-        count("ebay_sync_logs", { status: "error" }, { column: "created_at", value: since24h }).catch(() => 0),
-      ]);
-      return { totalUsers, activeUsers, listings, orders, queuedJobs, syncErrors24h };
-    },
-  });
+function Item({ to, title, sub, end }: { to: string; title: string; sub: string; end: string }) {
+  return (
+    <Link to={to} className="flex min-h-[52px] items-center justify-between gap-4 border-t border-border px-4 py-1.5 hover:bg-muted/60">
+      <span className="min-w-0">
+        <span className="block truncate font-medium" title={title}>{title}</span>
+        <span className="block truncate text-xs text-muted-foreground" title={sub}>{sub}</span>
+      </span>
+      <span className="shrink-0 tabular-nums text-muted-foreground">{end}</span>
+    </Link>
+  );
 }
 
-export default function AdminOverview() {
-  const { data, isLoading, isError, refetch } = useOverviewStats();
+/** Every number here comes from a query; money stays empty until Stripe is connected. */
+export default function OverviewPage() {
+  const counts = useUserCounts();
+  const sync = useQuery(syncProblemsQuery);
+  const latest = useUsers({ tab: "all", search: "", page: 1 });
 
-  const metrics = [
-    { title: "Total Users", value: data?.totalUsers, icon: Users, tone: "blue" as const },
-    { title: "Active Users", value: data?.activeUsers, icon: UserCheck, tone: "green" as const, comparison: "is_active = true" },
-    { title: "Listings", value: data?.listings, icon: Package, tone: "blue" as const },
-    { title: "eBay Orders", value: data?.orders, icon: ShoppingCart, tone: "blue" as const, comparison: "all-time rows" },
-    { title: "Queued Jobs", value: data?.queuedJobs, icon: ListChecks, tone: "amber" as const },
-    { title: "Sync Errors (24h)", value: data?.syncErrors24h, icon: AlertTriangle, tone: "red" as const },
+  const c = counts.data;
+  const attention = [
+    ...(sync.data ?? []).map((s) => ({
+      to: `/users/${s.userId}`, title: "eBay sync is failing", sub: `${s.name} · ${s.reason}`, end: `${s.count} in 7 days`,
+    })),
+    ...(c?.unconfirmed ? [{ to: "/users?view=unconfirmed", title: "Plans without a confirmed payment", sub: "On a plan, but Stripe has not confirmed it", end: num(c.unconfirmed) }] : []),
+    ...(c?.ended ? [{ to: "/users?view=ended", title: "Trials ended without buying", sub: "A message could bring them back", end: num(c.ended) }] : []),
   ];
+  const noStripe = "Stripe not connected yet";
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        title="Admin Overview"
-        description="Live operational snapshot — users, catalog, orders, and queue health."
+    <div className="space-y-4">
+      <PageHeader title="Overview" description={format(new Date(), "EEEE, MMMM d")} />
+      <StatCard
+        label="Key numbers"
+        stats={[
+          { label: "Paid users", value: c ? num(c.paid) : counts.isError ? "–" : "…", note: c ? `${num(c.trial)} on trial, ${num(c.all)} accounts` : "\u00a0", to: "/users?view=paid" },
+          { label: "Received this month", value: "–", note: noStripe, to: "/payments" },
+          { label: "Expected next month", value: "–", note: noStripe, to: "/payments?view=upcoming" },
+          { label: "Refunds this month", value: "–", note: noStripe, to: "/payments?view=refunds" },
+        ]}
       />
-
-      <StateLayout
-        isLoading={isLoading}
-        isError={isError}
-        onRetry={() => refetch()}
-        loading={
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {metrics.map((m) => (
-              <div key={m.title} className="h-24 animate-pulse rounded-xl bg-slate-100" />
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <section className={cardClass}>
+          <CardHead title="Needs attention" />
+          <StateLayout
+            isLoading={counts.isLoading || sync.isLoading}
+            isError={counts.isError || sync.isError}
+            onRetry={() => { void counts.refetch(); void sync.refetch(); }}
+          >
+            {attention.length ? attention.map((a) => <Item key={a.to} {...a} />) : <Note title="Nothing needs you today" />}
+          </StateLayout>
+        </section>
+        <section className={cardClass}>
+          <CardHead title="New users"><Link to="/users" className={linkClass}>View all</Link></CardHead>
+          <StateLayout isLoading={latest.isLoading} isError={latest.isError} isEmpty={latest.data?.rows.length === 0} onRetry={() => latest.refetch()}>
+            {latest.data?.rows.slice(0, 6).map((u) => (
+              <Item key={u.id} to={`/users/${u.id}`} title={u.full_name || u.email || "No name"} sub={u.plan ? planName(u.plan) : "No plan"} end={day(u.created_at)} />
             ))}
-          </div>
-        }
-      >
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {metrics.map((m) => (
-            <MetricCard
-              key={m.title}
-              title={m.title}
-              value={(m.value ?? 0).toLocaleString()}
-              icon={m.icon}
-              tone={m.tone}
-              comparison={m.comparison}
-            />
-          ))}
-        </div>
-      </StateLayout>
+          </StateLayout>
+        </section>
+      </div>
     </div>
   );
 }

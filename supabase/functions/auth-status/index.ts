@@ -23,7 +23,7 @@ Deno.serve(async (req) => {
       .from('profiles')
       .select(`
         *,
-        plans (
+        plans!profiles_plan_id_fkey (
           name,
           display_name,
           credits_per_month,

@@ -72,7 +72,7 @@ function notifyListeners() {
 }
 
 export function useSubscription() {
-  const { user, session } = useAuth();
+  const { user, session, isAdmin } = useAuth();
   const [, rerender] = useState(0);
   const userIdRef = useRef<string | undefined>(undefined);
 
@@ -210,7 +210,8 @@ export function useSubscription() {
   // while confirmed subscribers fall back to the cheap CACHE_TTL cadence.
   const isFirstRef = useRef(false);
   useEffect(() => {
-    if (!user) return;
+    // Admins need no plan, so for them 'none' is final and not a payment to wait for.
+    if (!user || isAdmin) return;
     // Only set up the poller once across all instances in this tab
     if (_listeners.size > 1) return; // others already have it
     isFirstRef.current = true;
@@ -223,7 +224,7 @@ export function useSubscription() {
     };
     schedule();
     return () => { clearTimeout(timer); };
-  }, [user, checkSubscription]);
+  }, [user, isAdmin, checkSubscription]);
 
   const subscription: SubscriptionState = _cachedState ?? {
     subscribed: false, planName: 'none', access: 'none', plan: null, limits: null, usage: null,

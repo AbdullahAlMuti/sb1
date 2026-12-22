@@ -17,6 +17,7 @@ export interface ListOptions {
   select?: string;
   /** Equality filters applied with `.eq`. */
   filters?: Record<string, string | number | boolean | null>;
+  gte?: { column: string; value: string };
   order?: Order | Order[];
   /** 1-based page. When set with `pageSize`, applies `.range()`. */
   page?: number;
@@ -36,6 +37,8 @@ export async function list<T = unknown>(table: string, opts: ListOptions = {}): 
   for (const [col, value] of Object.entries(opts.filters ?? {})) {
     query = query.eq(col, value);
   }
+
+  if (opts.gte) query = query.gte(opts.gte.column, opts.gte.value);
 
   const orders = opts.order ? (Array.isArray(opts.order) ? opts.order : [opts.order]) : [];
   for (const o of orders) {

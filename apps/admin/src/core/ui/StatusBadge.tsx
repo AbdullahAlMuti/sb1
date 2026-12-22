@@ -1,48 +1,30 @@
-import { Badge } from "@repo/ui/components/ui/badge";
 import { cn } from "@repo/ui/lib/utils";
 
-/**
- * Canonical status → color mapping for the whole admin app.
- * active/healthy/completed → green · warning → amber · error/failed/critical →
- * red · pending/progress → blue · unknown → slate.
- */
-const styles: Record<string, string> = {
-  healthy: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  connected: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  completed: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  active: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  success: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  warning: "border-amber-200 bg-amber-50 text-amber-700",
-  reconnect: "border-orange-200 bg-orange-50 text-orange-700",
-  pending: "border-blue-200 bg-blue-50 text-blue-700",
-  progress: "border-blue-200 bg-blue-50 text-blue-700",
-  running: "border-blue-200 bg-blue-50 text-blue-700",
-  queued: "border-slate-200 bg-slate-50 text-slate-700",
-  failed: "border-red-200 bg-red-50 text-red-700",
-  error: "border-red-200 bg-red-50 text-red-700",
-  critical: "border-red-200 bg-red-50 text-red-700",
-  suspended: "border-red-200 bg-red-50 text-red-700",
-  inactive: "border-slate-200 bg-slate-50 text-slate-700",
+export type Tone = "green" | "amber" | "red" | "blue" | "gray";
+
+const dots: Record<Tone, string> = {
+  green: "bg-green-600 dark:bg-green-400",
+  amber: "bg-amber-500",
+  red: "bg-red-600 dark:bg-red-400",
+  blue: "bg-blue-600 dark:bg-blue-400",
+  gray: "bg-neutral-400",
 };
 
-export function StatusBadge({ value, className }: { value: string; className?: string }) {
-  const key = value.toLowerCase().replace(/\s+/g, "-");
-  const normalized = key.includes("reconnect")
-    ? "reconnect"
-    : key.includes("progress")
-      ? "progress"
-      : key;
+const tones: [RegExp, Tone][] = [
+  [/^(healthy|connected|completed|active|success|published|on user page)$/, "green"],
+  [/^(warning|reconnect|must sell)/, "amber"],
+  [/^(failed|error|critical|suspended)$/, "red"],
+  [/^(pending|running|info)$|progress/, "blue"],
+];
 
+/** Status as a dot and plain text. The tone comes from the value unless given. */
+export function StatusBadge({ value, tone }: { value: string; tone?: Tone; className?: string }) {
+  const key = value.toLowerCase();
+  const t = tone ?? tones.find(([re]) => re.test(key))?.[1] ?? "gray";
   return (
-    <Badge
-      variant="outline"
-      className={cn(
-        "rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize",
-        styles[normalized] ?? "border-slate-200 bg-slate-50 text-slate-700",
-        className,
-      )}
-    >
-      {value}
-    </Badge>
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px]">
+      <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dots[t])} />
+      <span className="first-letter:uppercase">{value}</span>
+    </span>
   );
 }

@@ -1,138 +1,117 @@
-import { type ReactNode } from "react";
-import {
-  Activity,
-  BarChart3,
-  Boxes,
-  ClipboardList,
-  Gauge,
-  ListChecks,
-  Megaphone,
-  Package,
-  SlidersHorizontal,
-  Sparkles,
-  ToggleLeft,
-  Webhook,
-  Newspaper,
-  PlugZap,
-  Receipt,
-  ShieldCheck,
-  ShoppingCart,
-  Tags,
-  Users,
-  type LucideIcon,
-} from "lucide-react";
-import { Navigate } from "react-router-dom";
+import { lazy, type ReactNode } from "react";
+import { type QueryClient } from "@tanstack/react-query";
+import { SectionTabs, type SectionTab } from "@/core/ui/SectionTabs";
+import { prefetchOverview } from "@/modules/overview/useOverview";
+import { prefetchEbay } from "@/modules/marketplaces/useEbay";
+import { prefetchUsers } from "@/modules/users/useUsers";
 
-import AdminDashboard from "@/modules/overview";
-import AdminUsers from "@/modules/users/UsersPage";
-import AdminPlans from "@/pages/AdminPlans";
-import AdminPlanFeatures from "@/pages/AdminPlanFeatures";
-import AdminPlanPrices from "@/pages/AdminPlanPrices";
-import AdminSubscriptions from "@/modules/billing/subscriptions";
-import AdminCheckoutSessions from "@/modules/billing/checkout-sessions";
-import AdminCoupons from "@/modules/billing/coupons";
-import AdminExtension from "@/pages/AdminExtension";
-import AdminBlog from "@/pages/AdminBlog";
-import AdminBlogEditor from "@/pages/AdminBlogEditor";
-import AdminNotices from "@/modules/content/notices";
-import ProductsPage from "@/modules/catalog/ProductsPage";
-import RecommendationsPage from "@/modules/catalog/RecommendationsPage";
-import CatalogSettingsPage from "@/modules/catalog/CatalogSettingsPage";
-import CatalogAnalyticsPage from "@/modules/catalog/CatalogAnalyticsPage";
-import TaxonomyPage from "@/modules/catalog/taxonomy";
-import AdminAudit from "@/modules/ops/AuditPage";
-import AdminRoles from "@/pages/AdminRoles";
-import QueuesPage from "@/modules/ops/QueuesPage";
-import SystemHealthPage from "@/modules/ops/SystemHealthPage";
-import FeatureFlagsPage from "@/modules/ops/FeatureFlagsPage";
-import StripeEventsPage from "@/modules/billing/StripeEventsPage";
-import { platformRegistry } from "@/platforms/platformRegistry";
-import { PlatformDashboardLayout } from "@/platforms/components/PlatformDashboardLayout";
+/** A page whose code loads on demand; `load` fetches it ahead of time. */
+function page(load: () => Promise<{ default: React.ComponentType }>) {
+  const Component = lazy(load);
+  return { element: <Component />, load };
+}
 
-export type AdminAccess = "admin" | "super_admin";
+const overview = page(() => import("@/modules/overview"));
+const users = page(() => import("@/modules/users/UsersPage"));
+const user = page(() => import("@/modules/users/UserPage"));
+const payments = page(() => import("@/modules/billing/PaymentsPage"));
+const inbox = page(() => import("@/modules/content/InboxPage"));
+const notices = page(() => import("@/modules/content/notices"));
+const products = page(() => import("@/modules/catalog/ProductsPage"));
+const taxonomy = page(() => import("@/modules/catalog/taxonomy"));
+const plans = page(() => import("@/pages/AdminPlans"));
+const planFeatures = page(() => import("@/pages/AdminPlanFeatures"));
+const features = page(() => import("@/modules/billing/FeaturesPage"));
+const planPrices = page(() => import("@/pages/AdminPlanPrices"));
+const coupons = page(() => import("@/modules/billing/coupons"));
+const extension = page(() => import("@/pages/AdminExtension"));
+const audit = page(() => import("@/modules/ops/AuditPage"));
+const ebayOrders = page(() => import("@/modules/marketplaces/EbayOrdersPage"));
+const shopifyDesigns = page(() => import("@/modules/marketplaces/ShopifyDesignsPage"));
+const shopifyMenu = page(() => import("@/modules/marketplaces/ShopifyMenuPage"));
+const blog = page(() => import("@/pages/AdminBlog"));
+const blogEditor = page(() => import("@/pages/AdminBlogEditor"));
 
-/** Nav group ordering for the sidebar. */
-export const NAV_GROUPS = ["Overview", "Customers", "Catalog", "Billing", "Platform", "Operations", "System"] as const;
-export type NavGroup = (typeof NAV_GROUPS)[number];
+const withTabs = (tabs: SectionTab[], element: ReactNode) => <SectionTabs tabs={tabs}>{element}</SectionTabs>;
+const messageTabs = [{ to: "/messages", label: "Inbox" }, { to: "/messages/notices", label: "Notices" }];
+const productTabs = [{ to: "/products", label: "Products" }, { to: "/products/taxonomy", label: "Suppliers and categories" }];
+const planTabs = [{ to: "/plans", label: "Plans" }, { to: "/plans/features", label: "Features" }, { to: "/plans/coupons", label: "Coupons" }];
 
 export interface AdminRouteDef {
   path: string;
   element: ReactNode;
   /** When set, the route is also the index ("/") element. */
   index?: boolean;
-  /** Present => shown in the sidebar. */
+  /** Present => shown in the menu, in this order. */
   label?: string;
-  icon?: LucideIcon;
-  group?: NavGroup;
-  access?: AdminAccess;
-  /** Legacy aliases that 301 to this canonical path. */
+  /** Menu heading; without one the item is shared by both marketplaces. */
+  group?: "eBay" | "Shopify";
+  load?: () => Promise<unknown>;
+  /** Warms the page's first query when the menu item is hovered. */
+  prefetch?: (queryClient: QueryClient) => void;
+  /** Older paths that now lead here. */
   redirectFrom?: string[];
 }
 
 /**
- * THE single source of truth for admin routing + navigation + access.
- * The router (`router.tsx`) and the sidebar both derive from this — add a route
- * once and it is wired everywhere. Scope cuts (workspaces, reports) are simply
- * absent.
+ * The single source of truth for admin routing and the menu.
+ *
+ * One admin for both marketplaces: customers, payments and plans are shared,
+ * because one person can use both. Only what belongs to a single marketplace
+ * sits under its name.
  */
 export const adminRoutes: AdminRouteDef[] = [
-  // Overview
-  { path: "overview", element: <AdminDashboard />, index: true, label: "Overview", icon: Gauge, group: "Overview", redirectFrom: ["dashboard"] },
-
-  // Customers
-  { path: "users", element: <AdminUsers />, label: "Users", icon: Users, group: "Customers" },
-  { path: "users/:userId", element: <AdminUsers /> },
-
-  // Catalog — must-sell & profitable products control system
-  { path: "products", element: <ProductsPage />, label: "Products", icon: Package, group: "Catalog", redirectFrom: ["profitable-products", "must-sell", "best-selling"] },
-  { path: "products/recommendations", element: <RecommendationsPage />, label: "Recommendations", icon: Sparkles, group: "Catalog", redirectFrom: ["product-intelligence"] },
-  { path: "products/analytics", element: <CatalogAnalyticsPage />, label: "Catalog Analytics", icon: BarChart3, group: "Catalog" },
-  { path: "products/taxonomy", element: <TaxonomyPage />, label: "Suppliers & Categories", icon: Boxes, group: "Catalog" },
-  { path: "products/settings", element: <CatalogSettingsPage />, label: "Smart Settings", icon: SlidersHorizontal, group: "Catalog" },
-
-  // Billing
-  { path: "billing", element: <Navigate to="/plans" replace /> },
-  { path: "plans", element: <AdminPlans />, label: "Plans", icon: Tags, group: "Billing" },
-  { path: "plans/:id/features", element: <AdminPlanFeatures /> },
-  { path: "plans/:id/prices", element: <AdminPlanPrices /> },
-  { path: "subscriptions", element: <AdminSubscriptions />, label: "Subscriptions", icon: Receipt, group: "Billing" },
-  { path: "checkout-sessions", element: <AdminCheckoutSessions />, label: "Checkout Sessions", icon: ShoppingCart, group: "Billing" },
-  { path: "coupons", element: <AdminCoupons />, label: "Coupons", icon: Tags, group: "Billing" },
-  { path: "billing/stripe-events", element: <StripeEventsPage />, label: "Stripe Events", icon: Webhook, group: "Billing" },
-
-  // Platform
   {
-    path: "extension",
-    element: <AdminExtension />,
-    label: "eBay Extension",
-    icon: PlugZap,
-    group: "Platform",
+    path: "overview", index: true, label: "Overview", ...overview, prefetch: prefetchOverview,
+    redirectFrom: ["dashboard", "workspaces", "reports", "settings", "ops/*"],
+  },
+  { path: "users", label: "Users", ...users, prefetch: prefetchUsers, redirectFrom: ["roles", "credits"] },
+  { path: "users/:userId", ...user },
+  { path: "payments", label: "Payments", ...payments, redirectFrom: ["billing", "billing/stripe-events", "subscriptions"] },
+  { path: "messages", label: "Messages", load: inbox.load, element: withTabs(messageTabs, inbox.element) },
+  { path: "messages/notices", element: withTabs(messageTabs, notices.element), redirectFrom: ["notices", "notifications"] },
+  { path: "plans", label: "Plans", load: plans.load, element: withTabs(planTabs, plans.element) },
+  { path: "plans/features", element: withTabs(planTabs, features.element) },
+  { path: "plans/coupons", element: withTabs(planTabs, coupons.element), redirectFrom: ["coupons"] },
+  { path: "plans/:id/features", ...planFeatures },
+  { path: "plans/:id/prices", ...planPrices },
+  { path: "audit-logs", label: "Audit log", ...audit, redirectFrom: ["audit"] },
+
+  { path: "ebay", label: "Orders", group: "eBay", ...ebayOrders, prefetch: prefetchEbay, redirectFrom: ["ebay-app/*"] },
+  {
+    path: "products", label: "Products", group: "eBay", load: products.load, element: withTabs(productTabs, products.element),
+    redirectFrom: ["profitable-products", "must-sell", "best-selling", "product-intelligence", "products/recommendations", "products/analytics", "products/settings"],
+  },
+  { path: "products/taxonomy", element: withTabs(productTabs, taxonomy.element) },
+  {
+    path: "extension", label: "Extension", group: "eBay", ...extension,
     redirectFrom: ["ai", "ai-settings", "extension-control", "prompts", "automation", "description-config"],
   },
-  { path: "blog", element: <AdminBlog />, label: "Blog", icon: Newspaper, group: "System" },
-  { path: "blog/new", element: <AdminBlogEditor /> },
-  { path: "blog/:id/edit", element: <AdminBlogEditor /> },
 
+  { path: "shopify/designs", label: "Store designs", group: "Shopify", ...shopifyDesigns, redirectFrom: ["shopify", "shopify-app/*"] },
+  { path: "shopify/menu", label: "Menu", group: "Shopify", ...shopifyMenu },
 
-  // Operations
-  { path: "ops/queues", element: <QueuesPage />, label: "Queues", icon: ListChecks, group: "Operations" },
-  { path: "ops/system-health", element: <SystemHealthPage />, label: "System Health", icon: Activity, group: "Operations" },
-  { path: "ops/flags", element: <FeatureFlagsPage />, label: "Feature Flags", icon: ToggleLeft, group: "Operations" },
-
-  // System
-  { path: "notices", element: <AdminNotices />, label: "Notices", icon: Megaphone, group: "System", redirectFrom: ["notifications"] },
-  { path: "audit-logs", element: <AdminAudit />, label: "Audit Logs", icon: ClipboardList, group: "System", redirectFrom: ["audit"] },
-  { path: "roles", element: <AdminRoles />, label: "Roles", icon: ShieldCheck, group: "System", access: "super_admin" },
-
-  // Marketplace platforms (eBay; Shopify when enabled) — generated from the registry.
-  ...platformRegistry.map<AdminRouteDef>((platform) => ({
-    path: `${platform.id}-app/*`,
-    element: <PlatformDashboardLayout platform={platform} />,
-    label: `${platform.name} App`,
-    icon: platform.icon,
-    group: "Platform",
-  })),
+  // Kept by address only: posts are written here when needed.
+  { path: "blog", ...blog },
+  { path: "blog/new", ...blogEditor },
+  { path: "blog/:id/edit", ...blogEditor },
 ];
 
-/** Routes that no longer exist (scope cuts / removed aliases) → bounce to overview. */
-export const removedRoutes: string[] = ["workspaces", "reports", "payments", "credits", "settings"];
+/** Redirects that also carry a view. */
+export const viewRedirects: Record<string, string> = { "checkout-sessions": "/payments?view=checkouts" };
+
+export const navItems = adminRoutes
+  .filter((r) => r.label)
+  .map((r) => ({
+    path: r.path,
+    label: r.label!,
+    group: r.group,
+    preload: (queryClient: QueryClient) => {
+      r.load?.().catch(() => undefined);
+      r.prefetch?.(queryClient);
+    },
+  }));
+
+export function preloadPages() {
+  for (const r of adminRoutes) if (r.label) r.load?.().catch(() => undefined);
+}

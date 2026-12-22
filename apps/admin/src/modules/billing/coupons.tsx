@@ -37,7 +37,7 @@ export default function AdminCouponsPage() {
       key: "coupons",
       singular: "Coupon",
       label: "Coupons",
-      description: "Discount codes, their limits, and plan applicability.",
+      description: "Discount codes and where they apply",
       icon: Tags,
       table: "coupons",
       defaultSort: { column: "created_at", ascending: false },

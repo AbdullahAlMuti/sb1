@@ -10,14 +10,7 @@ export default function AdminExtensionControl({ hideHeader }: { hideHeader?: boo
 
   return (
     <div className="space-y-6">
-      {hideHeader ? (
-        <div className="border-b border-border pb-4">
-          <h2 className="text-lg font-semibold tracking-tight">Extension Control Plane</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Monitor sessions, manage feature flags, and debug extension connections.
-          </p>
-        </div>
-      ) : (
+      {!hideHeader && (
         <PageHeader
           title="Extension Control Plane"
           description="Monitor sessions, manage feature flags, and debug extension connections"
