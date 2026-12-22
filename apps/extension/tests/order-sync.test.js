@@ -1,3 +1,4 @@
+/* global structuredClone, setTimeout */
 // order-sync.test.js — the sync engine against a fake browser, eBay and server.
 // Run: node --test apps/extension/tests/order-sync.test.js
 

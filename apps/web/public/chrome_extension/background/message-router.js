@@ -12,7 +12,7 @@ const LOGOUT_STORAGE_KEYS = [
   "userPlan",
   "userCredits",
   "authTimestamp",
-  "ebay_orders_cache_v1",
+  "dashboardOrigin",
   "fulfillmentTask",
   "copyButtonData"
 ];
@@ -82,6 +82,10 @@ function isAllowedImageUrl(rawUrl) {
   try { u = new URL(rawUrl); } catch { return false; }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
   const host = u.hostname.toLowerCase();
+  // Our own catalog photos: this project's public product-images bucket only.
+  if (host === 'ojxzssooylmydystjvdo.supabase.co') {
+    return u.pathname.startsWith('/storage/v1/object/public/product-images/');
+  }
   return ALLOWED_IMAGE_HOST_SUFFIXES.some((s) => host === s || host.endsWith('.' + s));
 }
 
@@ -211,6 +215,27 @@ function isTrustedAuthSender(sender) {
     // (dev-only host trust stripped for production by prepare-extension-prod.js)
   } catch (_e) { /* no / invalid sender url */ }
   return false;
+}
+
+// The order sync button runs only on Seller Hub, in the page itself, never in a frame.
+function isOrderSyncControl(sender) {
+  return sender?.id === chrome.runtime.id
+    && sender.frameId === 0
+    && /^https:\/\/www\.ebay\.com\/(sh|mesh)\//.test(sender.url || '');
+}
+
+// The page asks by name; it can never choose an address.
+async function openOrderSyncPage(page) {
+  const { dashboardOrigin } = await chrome.storage.local.get('dashboardOrigin');
+  const site = dashboardOrigin || getUrls().WEB_APP_BASE;
+  const pages = {
+    ebay: SSEbayReport.SELLER_HUB,
+    app: `${site}/dashboard`,
+    orders: `${site}/dashboard/ebay/orders`,
+    plans: `${site}/choose-plan`,
+  };
+  if (!Object.hasOwn(pages, page)) throw new Error('Unknown page');
+  await chrome.tabs.create({ url: pages[page] });
 }
 
 function routeMessage(request, sender, sendResponse) {
@@ -360,12 +385,7 @@ function routeMessage(request, sender, sendResponse) {
   if (request.action === 'LOGIN_SUCCESS') {
     AuthHelper.verifyAuthStatus().then(success => {
       if (success) {
-        if (typeof SyncUtils !== 'undefined') {
-          setTimeout(() => SyncUtils.triggerEbayOrderSync('login'), 5000);
-        }
-        if (typeof startEbayOrderSyncInterval === 'function') {
-          startEbayOrderSyncInterval();
-        }
+        SSOrderSync.refresh().catch(() => {}); // plans the next sync; does not start one
         if (typeof SSPricingRuleSync !== 'undefined') {
           SSPricingRuleSync.sync(true).catch(() => {});
         }
@@ -464,47 +484,65 @@ function routeMessage(request, sender, sendResponse) {
     return true;
   }
 
-  if (request.action === 'sync_ebay_orders' || request.action === 'trigger_ebay_sync') {
+  // One order, read from the eBay order page the seller has open.
+  if (request.action === 'sync_ebay_orders') {
+    (async () => {
+      const orders = request.payload?.orders;
+      if (!/^https:\/\/www\.ebay\.com\//.test(sender?.url || '') || !Array.isArray(orders) || orders.length !== 1) {
+        sendResponse({ ok: false, error: 'Invalid order' });
+        return;
+      }
+      const res = await AuthHelper.callEdgeFunction('sync-ebay-orders', request.payload);
+      const ok = !res.error && !res.data?.failed;
+      sendResponse({ ok, error: ok ? null : res.error || 'The order could not be saved.' });
+    })();
+    return true;
+  }
+
+  // The order sync button on eBay Seller Hub.
+  if (request.action === 'ORDER_SYNC_CONTROL') {
+    if (!isOrderSyncControl(sender)) {
+      sendResponse({ ok: false, error: 'Untrusted sender' });
+      return true;
+    }
     (async () => {
       try {
-        const isAuth = await AuthHelper.verifyAuthStatus(false, false);
-        if (!isAuth) {
-          sendResponse({ ok: false, error: 'Not logged in to SellerSuit.' });
+        if (request.cmd === 'sync') {
+          const outcome = await SSOrderSync.sync({ manual: true });
+          sendResponse({ ok: outcome.status === 'synced', status: outcome.status, code: outcome.code || null, error: outcome.error || null });
           return;
         }
-        const data = await chrome.storage.local.get(['saasToken']);
-        const token = data.saasToken;
-
-        if (request.payload) {
-          syncLog('info', 'Syncing custom payload from scraper', { orderCount: request.payload.orders?.length });
-          const syncRes = await fetch(`${urls.SUPABASE_FUNCTIONS}/sync-ebay-orders`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'apikey': apiKeys.SUPABASE_ANON,
-              'Authorization': `Bearer ${token}`,
-            },
-            body: JSON.stringify(request.payload),
-          });
-
-          if (!syncRes.ok) {
-            const errorText = await syncRes.text();
-            syncLog('error', 'Scraper sync failed', errorText);
-            sendResponse({ ok: false, error: 'Sync failed: ' + errorText });
-          } else {
-            const result = await syncRes.json();
-            syncLog('success', 'Scraper sync successful', result);
-            sendResponse({ ok: true, result });
-          }
-        } else {
-          if (typeof SyncUtils !== 'undefined') {
-            await SyncUtils.triggerEbayOrderSync('manual');
-          }
-          sendResponse({ ok: true });
-        }
+        if (request.cmd === 'save') await SSOrderSync.saveSchedule(request.schedule);
+        else if (request.cmd === 'seen') await SSOrderSync.seen();
+        else if (request.cmd === 'open') await openOrderSyncPage(request.page);
+        else if (request.cmd === 'status') await SSOrderSync.ensurePlan();
+        else throw new Error('Unknown command');
+        sendResponse({ ok: true });
       } catch (err) {
-        syncLog('error', 'Manual sync request failed', { error: err.message });
-        sendResponse({ ok: false, error: err.message });
+        sendResponse({ ok: false, error: SSOrderSyncCore.messageFor(SSOrderSyncCore.failureCode(err)) });
+      }
+    })();
+    return true;
+  }
+
+  // "Sync now", the saved schedule, and sync status: only from the dashboard or our own pages.
+  if (['trigger_ebay_sync', 'ORDER_SYNC_SCHEDULE_SAVED', 'GET_ORDER_SYNC_STATUS'].includes(request.action)) {
+    if (!isTrustedAuthSender(sender)) {
+      sendResponse({ ok: false, error: 'Untrusted sender' });
+      return true;
+    }
+    (async () => {
+      try {
+        if (request.action === 'trigger_ebay_sync') {
+          const outcome = await SSOrderSync.sync({ manual: true });
+          if (outcome.code === 'ebay_signed_out') chrome.tabs.create({ url: SSEbayReport.SELLER_HUB });
+          sendResponse({ ok: outcome.status === 'synced', ...outcome });
+          return;
+        }
+        if (request.action === 'ORDER_SYNC_SCHEDULE_SAVED') await SSOrderSync.refresh();
+        sendResponse({ ok: true, ...(await SSOrderSync.status()) });
+      } catch (err) {
+        sendResponse({ ok: false, error: SSOrderSyncCore.messageFor(SSOrderSyncCore.failureCode(err)) });
       }
     })();
     return true;
@@ -530,23 +568,13 @@ function routeMessage(request, sender, sendResponse) {
     return true;
   }
 
-  if (request.action === 'get_ebay_orders') {
-    (async () => {
-      if (typeof SyncUtils !== 'undefined') {
-        const cache = await SyncUtils.getEbayOrdersCache();
-        sendResponse({ ok: true, cache });
-      } else {
-        sendResponse({ ok: true, cache: null });
-      }
-    })();
-    return true;
-  }
-
   if (request.action === 'SYNC_TOKEN') {
     if (request.token) {
       (async () => {
         try {
           const saveData = { saasToken: request.token, authTimestamp: Date.now() };
+          // Which SellerSuit site holds this sign-in, for renewing it later.
+          if (/^https?:/.test(sender.url || '')) saveData.dashboardOrigin = new URL(sender.url).origin;
           if (request.refreshToken) {
             saveData.saasRefreshToken = request.refreshToken;
           }
@@ -558,12 +586,7 @@ function routeMessage(request, sender, sendResponse) {
           await chrome.storage.local.set(saveData);
           const verified = await AuthHelper.verifyAuthStatus(true);
           if (verified) {
-            if (typeof SyncUtils !== 'undefined') {
-              setTimeout(() => SyncUtils.triggerEbayOrderSync('token_sync'), 5000);
-            }
-            if (typeof startEbayOrderSyncInterval === 'function') {
-              startEbayOrderSyncInterval();
-            }
+            SSOrderSync.refresh().catch(() => {}); // plans the next sync; does not start one
             if (typeof SSPricingRuleSync !== 'undefined') {
               SSPricingRuleSync.sync(true).catch(() => {});
             }
@@ -587,9 +610,7 @@ function routeMessage(request, sender, sendResponse) {
   if (request.action === 'LOGOUT') {
     (async () => {
       try {
-        if (typeof stopEbayOrderSyncInterval === 'function') {
-          stopEbayOrderSyncInterval();
-        }
+        await SSOrderSync.signOut();
         await chrome.storage.local.remove(LOGOUT_STORAGE_KEYS);
         // Also clear the new-auth device-session tokens so a web-app logout
         // cannot be silently revived via refreshLegacyToken() or the extension
@@ -692,6 +713,12 @@ function routeMessage(request, sender, sendResponse) {
     (async () => {
       try {
         const product  = request.product || {};
+        // Catalog products can carry photos from any host. If none can be read,
+        // say so now instead of opening an eBay tab that is bound to fail.
+        if (product.supplier === 'sellersuit' && !(product.images || []).some(isAllowedImageUrl)) {
+          sendResponse({ success: false, error: "This product's photos can't be sent to eBay yet." });
+          return;
+        }
         const isDraft  = request.uploadType === 'draft';
         const uploadSessionId = crypto.randomUUID();
         const ebayUrl  = `https://www.ebay.com/sl/prelist/suggest?sr=shListingsTopNav&uploadSessionId=${uploadSessionId}`;
@@ -711,6 +738,7 @@ function routeMessage(request, sender, sendResponse) {
           [String(tabId)]: { product, isImported: false, uploadType: request.uploadType || 'classic', stagedAt: Date.now() },
           ebayListingTabId: String(tabId)
         });
+        sendResponse({ success: true });
 
         // DB sync intentionally NOT done here. import_ebay fires BEFORE the
         // eBay upload runs, so syncing at this point wrote dashboard rows for
@@ -722,6 +750,7 @@ function routeMessage(request, sender, sendResponse) {
         // Both route through SYNC_LISTING → postCreateListing.
       } catch (e) {
         console.warn('[import_ebay] Error:', e?.message || e);
+        sendResponse({ success: false, error: 'eBay could not be opened. Please try again.' });
       }
     })();
     return true;

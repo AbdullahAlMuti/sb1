@@ -18,15 +18,6 @@ const SyncUtils = (() => {
   // Debug mode flag - set to true for verbose logging
   const DEBUG_SYNC = true;
 
-  function _sessionStore() {
-    try {
-      if (chrome.storage && chrome.storage.session) {
-        return chrome.storage.session;
-      }
-    } catch (_) {}
-    return chrome.storage.local;
-  }
-
   function syncLog(level, message, data = null) {
     if (!DEBUG_SYNC && level === 'debug') return;
     
@@ -182,211 +173,6 @@ const SyncUtils = (() => {
     }
   }
 
-  // 📦 AUTOMATIC EBAY ORDER SYNC (Moved from background.js)
-  
-  async function injectedFetchEbayCsv(syncDays) {
-    try {
-      let srt = null;
-      try {
-        if (window.raptor && window.raptor.require) {
-          srt = window.raptor.require('ebay.raptor.engine.Context').get('csrftoken');
-        }
-      } catch (e) {
-        console.log("SellerSuit: raptor context not found");
-      }
-
-      if (!srt) {
-        const patterns = [
-          /downloadCsrfToken['"]\s*:\s*['"]([A-Za-z0-9_-]+)['"]/,
-          /downloadCsrfToken\s*=\s*['"]([A-Za-z0-9_-]+)['"]/,
-          /['"]srt['"]\s*[:=]\s*['"]([A-Za-z0-9_-]+)['"]/,
-          /name=['"]srt['"][^>]*value=['"]([A-Za-z0-9_-]+)['"]/i,
-          /\"csrftoken\"[\s\:]+[\'\"]([A-Za-z0-9_-]+)[\'\"]/i,
-          /\"srt\"[\s\:]+[\'\"]([A-Za-z0-9_-]+)[\'\"]/i
-        ];
-        const html = document.documentElement.innerHTML;
-        for (const re of patterns) {
-          const m = html.match(re);
-          if (m && m[1]) {
-            srt = m[1];
-            break;
-          }
-        }
-      }
-
-      if (!srt) {
-        throw new Error('Please log in to eBay first.');
-      }
-
-      const endDate = new Date();
-      endDate.setHours(23, 59, 59, 999);
-      const startDate = new Date();
-      startDate.setDate(endDate.getDate() - syncDays);
-      startDate.setHours(0, 0, 0, 0);
-
-      const dateParam = `CUSTOM&startDate=${startDate.toISOString()}&endDate=${endDate.toISOString()}`;
-
-      const body = new URLSearchParams();
-      body.append('feedType', 'sh-orders-summary');
-      body.append('domainServiceQueryParameters', `filter=status:ALL_ORDERS,timerange:${dateParam}`);
-      body.append('srt', srt);
-
-      let taskRes;
-      try {
-        taskRes = await fetch('https://www.ebay.com/sh/fpp/createreporttask', {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
-            'x-ebay-client-name': 'sh-orders',
-            'x-requested-with': 'XMLHttpRequest',
-          },
-          body,
-        });
-      } catch (netErr) {
-        throw new Error(`Report Task Network Error: ${netErr.message}`);
-      }
-
-      if (!taskRes.ok) {
-        throw new Error(`Create Task Failed: ${taskRes.status} ${taskRes.statusText}`);
-      }
-
-      const taskJson = await taskRes.json().catch(() => null);
-      if (!taskJson || taskJson.status === 'ERROR' || !taskJson.taskId) {
-        throw new Error('Failed to create eBay orders report task: ' + (taskJson?.errorMessage || 'Unknown error'));
-      }
-
-      const taskIdRaw = String(taskJson.taskId);
-      const taskIdParts = taskIdRaw.split('-');
-      const taskId = taskIdParts.length >= 2 ? taskIdParts[1] : taskIdRaw;
-
-      const pollStarted = Date.now();
-      const POLL_TIMEOUT = 90000;
-      const POLL_INTERVAL = 2000;
-
-      while (Date.now() - pollStarted < POLL_TIMEOUT) {
-        const pollRes = await fetch(`https://www.ebay.com/sh/fpp/gettask?client=sh-orders&taskId=task-${taskId}`, {
-          credentials: 'include',
-          headers: { 'x-requested-with': 'XMLHttpRequest' },
-        });
-
-        const pollJson = await pollRes.json().catch(() => null);
-        if (pollJson?.status === 'COMPLETED') {
-          break;
-        }
-        if (pollJson?.status === 'ERROR') {
-          throw new Error('Report Task Failed during processing');
-        }
-
-        await new Promise(r => setTimeout(r, POLL_INTERVAL));
-      }
-
-      const csvRes = await fetch(
-        `https://www.ebay.com/sh/fpp/getfiledetails?client=sh-orders&requestId=${taskId}&filetype=output`,
-        { credentials: 'include' }
-      );
-
-      if (!csvRes.ok) throw new Error(`CSV Download Failed: ${csvRes.status}`);
-
-      const csvText = await csvRes.text();
-      if (!csvText || csvText.length < 10) throw new Error("CSV file was empty or invalid");
-
-      return { success: true, csvText };
-    } catch (err) {
-      return { success: false, error: err.message };
-    }
-  }
-
-  async function fetchEbayCsv(syncDays = 90, source = 'manual') {
-    const tabs = await chrome.tabs.query({ url: "*://*.ebay.com/*" });
-    let tabId;
-    let createdTab = false;
-
-    if (tabs.length > 0) {
-      tabId = tabs[0].id;
-      syncLog('info', `Using existing eBay tab: ${tabId}`);
-      await logEbaySyncEvent('info', null, 'existing_ebay_tab_reused', null, { source, tabId });
-    } else {
-      if (source !== 'manual') {
-        syncLog('warn', `Tab open blocked for auto source: ${source}`);
-        await logEbaySyncEvent('warn', 'ebay_session', 'tab_open_blocked_auto_source', null, { source });
-        throw new Error('ebay_session_required');
-      }
-
-      syncLog('info', `Creating temporary inactive eBay tab...`);
-      await logEbaySyncEvent('info', null, 'tab_open_requested', null, { source });
-      chrome.runtime.sendMessage({ action: 'SYNC_PROGRESS', status: 'Opening eBay...' }).catch(() => {});
-      
-      const newTab = await chrome.tabs.create({ url: 'https://www.ebay.com/sh/ord', active: false });
-      tabId = newTab.id;
-      createdTab = true;
-      await logEbaySyncEvent('info', null, 'manual_sync_opened_ebay_tab', null, { tabId });
-      
-      await new Promise((resolve, reject) => {
-        const timeout = setTimeout(() => {
-          chrome.tabs.onUpdated.removeListener(listener);
-          reject(new Error("Timeout waiting for eBay tab to load"));
-        }, 30000);
-
-        function listener(tId, info) {
-          if (tId === tabId && info.status === 'complete') {
-            clearTimeout(timeout);
-            chrome.tabs.onUpdated.removeListener(listener);
-            resolve();
-          }
-        }
-        chrome.tabs.onUpdated.addListener(listener);
-      });
-    }
-
-    syncLog('info', `Tab loaded, injecting fetch script into tab ${tabId}`);
-    chrome.runtime.sendMessage({ action: 'SYNC_PROGRESS', status: 'Syncing orders...' }).catch(() => {});
-
-    let result;
-    try {
-      const executePromise = chrome.scripting.executeScript({
-        target: { tabId },
-        world: 'MAIN',
-        func: injectedFetchEbayCsv,
-        args: [syncDays]
-      });
-      
-      const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout waiting for eBay sync (60s)")), 60000));
-      
-      const results = await Promise.race([executePromise, timeoutPromise]);
-      
-      if (results && results[0] && results[0].result) {
-        result = results[0].result;
-      } else {
-        throw new Error("No result returned from tab injection");
-      }
-    } finally {
-      if (createdTab) {
-        if (result && !result.success && result.error && result.error.includes('Please log in')) {
-          try {
-            await chrome.tabs.update(tabId, { active: true });
-            syncLog('info', `Made sign-in tab active: ${tabId}`);
-          } catch(e) {}
-        } else {
-          try {
-            await chrome.tabs.remove(tabId);
-            syncLog('info', `Temporary tab closed: ${tabId}`);
-          } catch (e) {
-            syncLog('warn', `Failed to close temporary tab ${tabId}: ${e.message}`);
-          }
-        }
-      }
-    }
-
-    if (!result.success) {
-      throw new Error(result.error || "Unknown error inside eBay tab");
-    }
-
-    const csvText = result.csvText;
-    syncLog('success', `CSV downloaded: ${csvText.length} bytes`);
-    return csvText;
-  }
-
   // Buyer PII policy (data minimization). The eBay orders CSV contains rich buyer
   // PII; collect ONLY fields with a concrete order-management need. buyer_email has
   // no fulfillment need (eBay handles buyer messaging), so it is off by default.
@@ -464,6 +250,14 @@ const SyncUtils = (() => {
       return '';
     };
 
+    // Exact column names only: a loose match on "Status" picks up eBay's tax status.
+    const columnOf = (names) => headers.find((h) => names.includes(h.toLowerCase()));
+    const exact = (obj, names) => {
+      const column = columnOf(names);
+      return (column && String(obj[column] ?? '').trim()) || null;
+    };
+    const PAID_ON = ['paid on date', 'date paid'];
+
     const aggregatedOrdersMap = new Map();
 
     rawOrders.forEach(o => {
@@ -472,7 +266,11 @@ const SyncUtils = (() => {
         'Order #', 'Order no.', 'Order No'
       ]);
 
-      if (!orderId) return;
+      // The report ends with an "N, record(s) downloaded" line.
+      if (!/^\d[\d-]{5,}/.test(String(orderId).trim())) return;
+
+      const shippedOn = exact(o, ['shipped on date', 'dispatched on date', 'shipped date', 'date shipped']);
+      const trackingNumber = exact(o, ['tracking number']);
 
       const transactionId = pick(o, ['Transaction ID', 'PayPal Transaction ID', 'Paypal Transaction ID']);
       const salesRecordNumber = pick(o, ['Sales Record Number', 'Sales record number', 'Sales Record', 'Sales Record #']);
@@ -505,7 +303,10 @@ const SyncUtils = (() => {
           order_date: pick(o, ['Sale Date', 'Date sold', 'Sold date']),
           date_paid: pick(o, ['Paid On Date', 'Date paid', 'Paid on date']),
           ship_by_date: pick(o, ['Ship By Date', 'Ship by date']),
-          order_status: pick(o, ['Order status', 'Status']) || 'paid',
+          order_status: exact(o, ['order status'])
+            || (shippedOn ? 'shipped' : columnOf(PAID_ON) && !exact(o, PAID_ON) ? 'pending' : 'paid'),
+          shipped_on_date: shippedOn,
+          tracking_number: trackingNumber,
           total_amount: parsePrice(totalRaw),
           subtotal: parsePrice(subtotalRaw),
           currency: pick(o, ['Currency']) || 'USD',
@@ -528,270 +329,15 @@ const SyncUtils = (() => {
         const existing = aggregatedOrdersMap.get(orderId);
         existing.line_items.push(lineItem);
         existing.quantity += parsedQty;
+        existing.tracking_number = existing.tracking_number || trackingNumber;
+        if (shippedOn && !existing.shipped_on_date) {
+          existing.shipped_on_date = shippedOn;
+          if (existing.order_status === 'paid') existing.order_status = 'shipped';
+        }
       }
     });
 
     return Array.from(aggregatedOrdersMap.values());
-  }
-
-  async function getEbayOrdersCache() {
-    const result = await chrome.storage.local.get(['ebay_orders_cache_v1', 'lastSyncTime']);
-    if (result.lastSyncTime && (Date.now() - result.lastSyncTime > 3600000)) {
-      await chrome.storage.local.remove(['ebay_orders_cache_v1', 'lastSyncTime']);
-      return null;
-    }
-    return result['ebay_orders_cache_v1'] || null;
-  }
-
-  async function triggerEbayOrderSync(source = 'manual') {
-    const sessionData = await _sessionStore().get(['isEbayOrderSyncInProgress', 'lastEbayOrderSync']);
-    if (sessionData.isEbayOrderSyncInProgress) {
-      syncLog('warn', 'Sync already in progress, skipping');
-      return;
-    }
-
-    const { saasToken, userId, userEbaySettings } = await chrome.storage.local.get(['saasToken', 'userId', 'userEbaySettings']);
-    
-    let bypassDebounce = false;
-    if (userEbaySettings) {
-      if (userEbaySettings.is_sync_enabled === false) {
-        syncLog('info', 'eBay auto-sync is DISABLED by admin/user settings.');
-        if (source === 'manual') syncLog('warn', 'Sync disabled by settings.');
-        return;
-      }
-      if (userEbaySettings.sync_state === 'reset_requested') {
-        bypassDebounce = true;
-        syncLog('info', 'Admin requested manual resync. Bypassing debounce.');
-        await logEbaySyncEvent('info', null, 'reset_requested_consumed', null, { source });
-        if (saasToken && userId) {
-          const supabaseUrl = (typeof ExtensionConfig !== 'undefined' && ExtensionConfig.URLS?.SUPABASE_URL) ? ExtensionConfig.URLS.SUPABASE_URL : SUPABASE_URL;
-          await fetch(`${supabaseUrl}/rest/v1/user_ebay_settings?user_id=eq.${userId}`, {
-            method: 'PATCH',
-            headers: { 'Authorization': `Bearer ${saasToken}`, 'apikey': SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sync_state: 'syncing' })
-          });
-        }
-      }
-    }
-
-    const lastSyncTime = sessionData.lastEbayOrderSync || 0;
-    if (source === 'auto' && !bypassDebounce && Date.now() - lastSyncTime < 5 * 60 * 1000) {
-      return;
-    }
-
-    await _sessionStore().set({ isEbayOrderSyncInProgress: true });
-    syncLog('info', `Starting eBay Order Sync (${source})`);
-    await logEbaySyncEvent('info', null, 'extension_sync_started', null, { source, bypassDebounce });
-
-    try {
-      let isAuth = false;
-      if (typeof AuthHelper !== 'undefined') {
-        isAuth = await AuthHelper.verifyAuthStatus();
-      } else {
-        isAuth = !!saasToken;
-      }
-      if (!isAuth) {
-        await logEbaySyncEvent('error', 'extension_dependency', 'extension_sync_failed', null, { reason: 'User not authenticated' });
-        throw new Error("User not authenticated");
-      }
-      if (!saasToken) {
-        await logEbaySyncEvent('error', 'extension_dependency', 'extension_sync_failed', null, { reason: 'No auth token found' });
-        throw new Error("No auth token found");
-      }
-
-      const settings = await chrome.storage.local.get(['ebaySyncDays']);
-      const days = settings.ebaySyncDays || 90;
-
-      syncLog('info', `Fetching CSV report (Last ${days} days)...`);
-      await logEbaySyncEvent('info', null, 'csv_download_started', null, { days });
-      let csvText;
-      try {
-        csvText = await fetchEbayCsv(days, source);
-        if (!csvText) throw new Error("Failed to fetch CSV - no data returned");
-        await logEbaySyncEvent('info', null, 'csv_download_completed', null, { bytes: csvText.length });
-        
-        await chrome.storage.local.set({ ebaySessionRequired: false });
-        await logEbaySyncEvent('info', null, 'ebay_session_required_flag_cleared', null, {});
-        
-      } catch(e) {
-        if (e.message === 'ebay_session_required') {
-          syncLog('warn', 'eBay Session Required - auto-sync paused until user opens eBay');
-          await logEbaySyncEvent('warn', 'ebay_session', 'sync_waiting_for_user_session', null, { source });
-          await chrome.storage.local.set({ ebaySessionRequired: true });
-          await logEbaySyncEvent('info', null, 'ebay_session_required_flag_set', null, {});
-          
-          if (bypassDebounce && saasToken && userId) {
-            const supabaseUrl = (typeof ExtensionConfig !== 'undefined' && ExtensionConfig.URLS?.SUPABASE_URL) ? ExtensionConfig.URLS.SUPABASE_URL : SUPABASE_URL;
-            await fetch(`${supabaseUrl}/rest/v1/user_ebay_settings?user_id=eq.${userId}`, {
-              method: 'PATCH',
-              headers: { 'Authorization': `Bearer ${saasToken}`, 'apikey': SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ sync_state: 'waiting_for_user_session' })
-            }).catch(console.error);
-          }
-        } else {
-          await logEbaySyncEvent('error', 'csv_download', 'csv_download_failed', null, { error: e.message });
-        }
-        throw e;
-      }
-
-      await logEbaySyncEvent('info', null, 'csv_parse_started');
-      let orders;
-      try {
-        orders = parseEbayCsv(csvText);
-        syncLog('success', `Parsed ${orders.length} orders from CSV`);
-        await logEbaySyncEvent('info', null, 'csv_parse_completed', null, { count: orders.length });
-      } catch(e) {
-        await logEbaySyncEvent('error', 'csv_parser', 'csv_parse_failed', null, { error: e.message });
-        throw e;
-      }
-
-      if (orders.length === 0) {
-        syncLog('info', 'No orders found in CSV');
-        await logEbaySyncEvent('info', null, 'extension_sync_completed', null, { message: 'No orders found in CSV' });
-        await _sessionStore().set({ isEbayOrderSyncInProgress: false });
-        return;
-      }
-
-      const BATCH_SIZE = 50;
-      const totalBatches = Math.ceil(orders.length / BATCH_SIZE);
-      let totalSynced = 0;
-      let totalUpdated = 0;
-      let totalSkipped = 0;
-      let errorCount = 0;
-
-      syncLog('info', `Syncing ${orders.length} orders in ${totalBatches} batches...`);
-
-      for (let i = 0; i < orders.length; i += BATCH_SIZE) {
-        const batch = orders.slice(i, i + BATCH_SIZE);
-        const batchNum = Math.floor(i / BATCH_SIZE) + 1;
-
-        try {
-          syncLog('debug', `Sending batch ${batchNum}/${totalBatches} (${batch.length} orders)...`);
-
-          const supabaseFunctions = (typeof ExtensionConfig !== 'undefined' && ExtensionConfig.URLS?.SUPABASE_FUNCTIONS) ? ExtensionConfig.URLS.SUPABASE_FUNCTIONS : `${SUPABASE_URL}/functions/v1`;
-          const response = await fetch(`${supabaseFunctions}/sync-ebay-orders`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${saasToken}`,
-              'apikey': SUPABASE_ANON_KEY
-            },
-            body: JSON.stringify({ orders: batch })
-          });
-
-          if (!response.ok) {
-            const errText = await response.text();
-            throw new Error(`Batch ${batchNum} failed (${response.status}): ${errText}`);
-          }
-
-          const result = await response.json();
-          syncLog('debug', `Batch ${batchNum} Result: ${JSON.stringify(result)}`);
-
-          if (result.success) {
-            totalSynced += (result.synced || 0);
-            totalUpdated += (result.updated || 0);
-            totalSkipped += (result.skipped || 0);
-          } else {
-            throw new Error(result.error || "Unknown batch error");
-          }
-
-        } catch (batchErr) {
-          console.error(`❌ Batch ${batchNum} failed:`, batchErr);
-          syncLog('error', `Batch ${batchNum} Error`, { message: batchErr.message });
-          await logEbaySyncEvent('error', 'backend_sync', 'backend_sync_failed', null, { batchNum, error: batchErr.message });
-          errorCount++;
-        }
-
-        await new Promise(r => setTimeout(r, 500));
-      }
-
-      const summary = `Sync Complete. Synced: ${totalSynced}, Updated: ${totalUpdated}, Skipped: ${totalSkipped}, Errors: ${errorCount} batches.`;
-      syncLog(errorCount > 0 ? 'warn' : 'success', summary);
-
-      if (errorCount === 0) {
-        await logEbaySyncEvent('success', null, 'extension_sync_completed', null, { totalSynced, totalUpdated });
-      } else {
-        await logEbaySyncEvent('warning', null, 'extension_sync_completed', null, { totalSynced, totalUpdated, errorCount });
-      }
-
-      if (saasToken && userId) {
-        const supabaseUrl = (typeof ExtensionConfig !== 'undefined' && ExtensionConfig.URLS?.SUPABASE_URL) ? ExtensionConfig.URLS.SUPABASE_URL : SUPABASE_URL;
-        await fetch(`${supabaseUrl}/rest/v1/user_ebay_settings?user_id=eq.${userId}`, {
-          method: 'PATCH',
-          headers: { 'Authorization': `Bearer ${saasToken}`, 'apikey': SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sync_state: 'idle' })
-        }).catch(console.error);
-      }
-
-      const now = Date.now();
-      await _sessionStore().set({ lastEbayOrderSync: now });
-      chrome.storage.local.set({ lastSyncTime: now });
-
-      chrome.runtime.sendMessage({
-        action: 'EBAY_SYNC_COMPLETE',
-        stats: { synced: totalSynced, updated: totalUpdated, total: orders.length }
-      }).catch(() => { });
-
-    } catch (err) {
-      syncLog('error', `Sync Failed: ${err.message}`, { stack: err.stack });
-      console.error('Full Sync Error:', err);
-      await logEbaySyncEvent('error', 'unknown', 'extension_sync_failed', null, { error: err.message });
-      throw err;
-    } finally {
-      await _sessionStore().set({ isEbayOrderSyncInProgress: false });
-    }
-  }
-
-  async function logEbaySyncEvent(status, error_category, message, payload_preview = null, metadata = null) {
-    try {
-      const data = await chrome.storage.local.get(['saasToken', 'userId']);
-      const token = data.saasToken;
-      const userId = data.userId;
-      if (!token || !userId) return;
-
-      let sanitized = null;
-      if (payload_preview) {
-        let p = JSON.parse(JSON.stringify(payload_preview));
-        if (typeof p === 'string') {
-          sanitized = p.substring(0, 500);
-        } else {
-          const maskPII = (obj) => {
-            if (!obj || typeof obj !== 'object') return;
-            const sensitiveKeys = ['buyer_name', 'buyer_username', 'buyer_email', 'shipping_address', 'buyer_zip', 'phone', 'csrf', 'token', 'cookie', 'authorization', 'secret', 'password', 'jwt'];
-            for (const key of Object.keys(obj)) {
-              if (sensitiveKeys.includes(key.toLowerCase()) || key.toLowerCase().includes('token')) obj[key] = '***MASKED***';
-              else if (typeof obj[key] === 'object') maskPII(obj[key]);
-            }
-          };
-          if (Array.isArray(p)) {
-            p = p.slice(0, 2);
-            p.forEach(maskPII);
-          } else {
-            maskPII(p);
-          }
-          sanitized = p;
-        }
-      }
-
-      const supabaseUrl = (typeof ExtensionConfig !== 'undefined' && ExtensionConfig.URLS?.SUPABASE_URL) ? ExtensionConfig.URLS.SUPABASE_URL : SUPABASE_URL;
-      await fetch(`${supabaseUrl}/rest/v1/ebay_sync_logs`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'apikey': SUPABASE_ANON_KEY,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          user_id: userId,
-          status: status,
-          error_category: error_category,
-          payload_preview: sanitized,
-          metadata: metadata ? { message, ...metadata } : { message }
-        })
-      });
-    } catch (err) {
-      console.error('Failed to write sync log:', err);
-    }
   }
 
   // 📋 GOOGLE SHEET LOGGING (Moved from background.js)
@@ -968,11 +514,7 @@ const SyncUtils = (() => {
     syncQueue,
     recordListingSyncError,
     syncLog,
-    triggerEbayOrderSync,
-    fetchEbayCsv,
     parseEbayCsv,
-    getEbayOrdersCache,
-    logEbaySyncEvent,
     getGoogleSheetUrl,
     logToSheetMinimal,
     logToSheet,
