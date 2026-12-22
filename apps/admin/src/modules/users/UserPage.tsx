@@ -75,7 +75,7 @@ function Customer({ userId }: { userId: string }) {
 
   const back = (
     <Link to="/users" className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground hover:text-foreground">
-      <ArrowLeft className="h-4 w-4" />Users
+      <ArrowLeft className="h-4 w-4" />Customers
     </Link>
   );
 

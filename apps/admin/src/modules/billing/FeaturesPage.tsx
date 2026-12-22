@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { FEATURES, featureLabel, type Feature } from "@repo/config/features";
-import { Button } from "@repo/ui/components/ui/button";
 import { Input } from "@repo/ui/components/ui/input";
 import { Switch } from "@repo/ui/components/ui/switch";
 import { cn } from "@repo/ui/lib/utils";
@@ -8,6 +7,7 @@ import { cardClass } from "@/core/ui/Card";
 import { ConfirmDialog } from "@/core/ui/ConfirmDialog";
 import { PageHeader } from "@/core/ui/PageHeader";
 import { StateLayout } from "@/core/ui/StateLayout";
+import { SaveBar } from "@/core/settings/SaveBar";
 import { describeDraft, editDraft, planValue, type Draft, type PlanColumn } from "./featureDraft";
 import { useFeatureTable, usePauseFeature, useSaveFeatures } from "./useFeatures";
 
@@ -28,16 +28,11 @@ export default function FeaturesPage() {
 
   const changes = describeDraft(draft, plans);
   const count = changes.reduce((n, c) => n + c.lines.length, 0);
-  const actions = count > 0 && (
-    <>
-      <Button variant="outline" size="sm" className="h-9 text-[13px]" onClick={() => setDraft({})}>Undo</Button>
-      <Button size="sm" className="h-9 text-[13px]" onClick={() => setReviewing(true)}>Save {count} {count === 1 ? "change" : "changes"}</Button>
-    </>
-  );
+  const reach = changes.reduce((n, c) => n + c.accounts, 0);
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Features" description="What each plan includes. The customer's pages, the server and the plan cards all follow this table." actions={actions} />
+      <PageHeader title="Features" description="What each plan includes. The customer's pages, the server and the plan cards all follow this table." />
       <section className={cardClass}>
         <StateLayout isLoading={isLoading} isError={isError} isEmpty={plans.length === 0} onRetry={() => refetch()} emptyTitle="No plans yet">
           <div className="overflow-x-auto">
@@ -91,6 +86,14 @@ export default function FeaturesPage() {
         </StateLayout>
       </section>
 
+      <SaveBar
+        dirty={count > 0}
+        saving={save.isPending}
+        saveLabel={`Save ${count} ${count === 1 ? "change" : "changes"}`}
+        note={`Reaches ${reach.toLocaleString("en-US")} ${reach === 1 ? "account" : "accounts"}`}
+        onSave={() => setReviewing(true)}
+        onDiscard={() => setDraft({})}
+      />
       <ConfirmDialog
         open={reviewing}
         onOpenChange={setReviewing}

@@ -70,7 +70,7 @@ async function fetchUsers({ tab, search, page }: UsersQuery) {
   return { rows: (data as Query[]).map(toRow), total: (count as number | null) ?? 0 };
 }
 
-const usersQuery = (q: UsersQuery) => queryOptions({ queryKey: keys.users.list({ ...q }), queryFn: () => fetchUsers(q) });
+export const usersQuery = (q: UsersQuery) => queryOptions({ queryKey: keys.users.list({ ...q }), queryFn: () => fetchUsers(q) });
 
 export const useUsers = (q: UsersQuery) => useQuery({ ...usersQuery(q), placeholderData: keepPreviousData });
 

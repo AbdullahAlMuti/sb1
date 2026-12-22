@@ -24,7 +24,6 @@ export const keys = {
   planFeatures: entity("plan_features"),
   subscriptions: entity("subscriptions"),
   checkoutSessions: entity("checkout_sessions"),
-  prompts: entity("prompts"),
   catalogMustSell: entity("must_sell_items"),
   catalogProfitable: entity("profitable_products"),
   catalogSuppliers: entity("product_suppliers"),
@@ -41,6 +40,8 @@ export const keys = {
   stripeEvents: entity("stripe_events"),
   storeDesigns: entity("store_designs"),
   shopifyPages: entity("shopify_page_settings"),
+  settings: entity("admin_settings"),
+  descriptionRules: entity("description_config"),
   overview: entity("admin_overview"),
 } as const;
 

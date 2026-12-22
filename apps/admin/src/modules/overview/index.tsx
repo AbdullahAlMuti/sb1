@@ -39,11 +39,11 @@ export default function OverviewPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Overview" description={format(new Date(), "EEEE, MMMM d")} />
+      <PageHeader title="Home" description={format(new Date(), "EEEE, MMMM d")} />
       <StatCard
         label="Key numbers"
         stats={[
-          { label: "Paid users", value: c ? num(c.paid) : counts.isError ? "–" : "…", note: c ? `${num(c.trial)} on trial, ${num(c.all)} accounts` : "\u00a0", to: "/users?view=paid" },
+          { label: "Paid customers", value: c ? num(c.paid) : counts.isError ? "–" : "…", note: c ? `${num(c.trial)} on trial, ${num(c.all)} accounts` : "\u00a0", to: "/users?view=paid" },
           { label: "Received this month", value: "–", note: noStripe, to: "/payments" },
           { label: "Expected next month", value: "–", note: noStripe, to: "/payments?view=upcoming" },
           { label: "Refunds this month", value: "–", note: noStripe, to: "/payments?view=refunds" },
@@ -61,7 +61,7 @@ export default function OverviewPage() {
           </StateLayout>
         </section>
         <section className={cardClass}>
-          <CardHead title="New users"><Link to="/users" className={linkClass}>View all</Link></CardHead>
+          <CardHead title="New customers"><Link to="/users" className={linkClass}>View all</Link></CardHead>
           <StateLayout isLoading={latest.isLoading} isError={latest.isError} isEmpty={latest.data?.rows.length === 0} onRetry={() => latest.refetch()}>
             {latest.data?.rows.slice(0, 6).map((u) => (
               <Item key={u.id} to={`/users/${u.id}`} title={u.full_name || u.email || "No name"} sub={u.plan ? planName(u.plan) : "No plan"} end={day(u.created_at)} />
