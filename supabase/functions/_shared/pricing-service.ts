@@ -17,6 +17,7 @@
 // calling function) and NEVER trusts a client-supplied user id — callers pass
 // the userId they resolved from verified auth (JWT / extension session).
 
+import { readConfig } from "./app-config.ts";
 import { calculatePrice } from "./pricing-core.js";
 import {
   EBAY_FEE_DEFAULT_PERCENT,
@@ -110,11 +111,37 @@ interface PricingRuleRow {
   per_order_fee?: number | string;
 }
 
+export interface StartingPrices {
+  profitMarginPercent: number;
+  minimumProfit: number;
+  shippingBuffer: number;
+  fixedHandlingFee: number;
+  marketplaceFeePercent: number;
+  currencyBufferPercent: number;
+  perOrderFee: number;
+  roundingRule: string;
+}
+
+/** Used until the admin saves others, and whenever theirs can't be read. */
+export const STARTING_PRICES: StartingPrices = {
+  profitMarginPercent: 25,
+  minimumProfit: 5,
+  shippingBuffer: 3,
+  fixedHandlingFee: 0,
+  marketplaceFeePercent: EBAY_FEE_DEFAULT_PERCENT,
+  currencyBufferPercent: 2,
+  perOrderFee: EBAY_PER_ORDER_FEE_DEFAULT,
+  roundingRule: "END_99",
+};
+
+/** What a new customer's prices start with, as the admin set it. */
+export const readStartingPrices = (admin: AnyClient): Promise<StartingPrices> =>
+  readConfig(admin, "pricing_defaults", STARTING_PRICES);
+
 /** Default rule values seeded for a supplier the user has never configured.
- * Mirrors seedMissingSuppliers in the pricing-settings edge function.
  * New seeds start on formula v2 (sale-based gross-up) with honest eBay
  * defaults — the marketplace fee belongs to eBay, not the supplier. */
-export function defaultRuleForSupplier(userId: string, supplierKey: string) {
+export function defaultRuleForSupplier(userId: string, supplierKey: string, start: StartingPrices = STARTING_PRICES) {
   const d = SUPPLIER_DEFAULTS[supplierKey];
   return {
     user_id: userId,
@@ -122,16 +149,16 @@ export function defaultRuleForSupplier(userId: string, supplierKey: string) {
     supplier_name: d.supplierName,
     supplier_domains: d.domains,
     is_enabled: true,
-    profit_margin_percent: 25,
-    minimum_profit: 5,
-    shipping_buffer: 3,
-    fixed_handling_fee: 0,
-    marketplace_fee_percent: EBAY_FEE_DEFAULT_PERCENT,
-    currency_buffer_percent: 2,
-    rounding_rule: "END_99",
+    profit_margin_percent: start.profitMarginPercent,
+    minimum_profit: start.minimumProfit,
+    shipping_buffer: start.shippingBuffer,
+    fixed_handling_fee: start.fixedHandlingFee,
+    marketplace_fee_percent: start.marketplaceFeePercent,
+    currency_buffer_percent: start.currencyBufferPercent,
+    rounding_rule: start.roundingRule,
     rule_version: 1,
     formula_version: 2,
-    per_order_fee: EBAY_PER_ORDER_FEE_DEFAULT,
+    per_order_fee: start.perOrderFee,
   };
 }
 
@@ -183,7 +210,7 @@ export async function resolvePricingRule(
   // ignoreDuplicates protects against a concurrent seed from pricing-settings).
   const { error: seedErr } = await admin
     .from("user_pricing_settings")
-    .upsert(defaultRuleForSupplier(userId, supplierKey), {
+    .upsert(defaultRuleForSupplier(userId, supplierKey, await readStartingPrices(admin)), {
       onConflict: "user_id,supplier_key",
       ignoreDuplicates: true,
     });

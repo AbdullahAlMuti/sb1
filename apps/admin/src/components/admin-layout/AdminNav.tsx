@@ -45,6 +45,8 @@ function AccountMenu() {
 export function AdminNav() {
   const { pathname } = useLocation();
   const queryClient = useQueryClient();
+  // The longest match: /ebay/menu is "Pages", not also "Orders" at /ebay.
+  const current = pathname === "/" ? "overview" : navItems.map((n) => n.path).filter((p) => `${pathname}/`.startsWith(`/${p}/`)).sort((x, y) => y.length - x.length)[0];
 
   return (
     <header className="sticky top-0 z-30 flex items-center gap-1 border-b border-border bg-background px-2 md:fixed md:inset-y-0 md:left-0 md:w-52 md:flex-col md:items-stretch md:border-b-0 md:border-r md:px-2.5 md:py-3">
@@ -55,7 +57,7 @@ export function AdminNav() {
       <AdminSearch />
       <nav aria-label="Main" className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto py-1.5 [scrollbar-width:none] md:flex-col md:py-0">
         {navItems.map(({ path, label, group, preload }, i) => {
-          const active = pathname === `/${path}` || pathname.startsWith(`/${path}/`) || (path === "overview" && pathname === "/");
+          const active = path === current;
           const warm = () => preload(queryClient);
           return (
             <Fragment key={path}>

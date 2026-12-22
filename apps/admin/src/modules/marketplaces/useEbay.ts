@@ -1,7 +1,7 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { rpc } from "@/core/data/resource";
 import { keys } from "@/core/data/keys";
-import { syncProblemsQuery } from "@/modules/overview/useOverview";
+import { syncQuery } from "@/modules/overview/useOverview";
 
 interface EbayStats {
   summary: { totalOrders: number; ordersLast7d: number; latestSyncedAt: string | null };
@@ -35,5 +35,5 @@ export const sellersQuery = queryOptions({
 export function prefetchEbay(queryClient: QueryClient) {
   void queryClient.prefetchQuery(ebayStatsQuery);
   void queryClient.prefetchQuery(sellersQuery);
-  void queryClient.prefetchQuery(syncProblemsQuery);
+  void queryClient.prefetchQuery(syncQuery);
 }

@@ -1,6 +1,7 @@
 import { resolveExtensionCors } from "../_shared/cors.ts";
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.6'
+import { EXTENSION_OPEN, readConfig } from '../_shared/app-config.ts'
 import { checkRateLimit, getClientIp, rateLimitResponse } from '../_shared/rate-limit.ts'
 
 
@@ -23,10 +24,10 @@ serve(async (req) => {
     })
     if (!ipLimit.allowed) return rateLimitResponse(ipLimit, corsHeaders)
 
-    // Fetch feature flags from app_feature_flags
-    const { data: flagsData, error } = await supabase
-      .from('app_feature_flags')
-      .select('key, enabled')
+    const [{ data: flagsData, error }, control] = await Promise.all([
+      supabase.from('app_feature_flags').select('key, enabled'),
+      readConfig(supabase, 'extension', EXTENSION_OPEN),
+    ])
 
     if (error) {
       console.error('Error fetching feature flags:', error)
@@ -50,7 +51,8 @@ serve(async (req) => {
       extension_bootstrap_v2_enabled: flags?.extension_bootstrap_v2_enabled ?? false,
       
       // Additional safe config
-      minimum_extension_version: '1.0.0',
+      minimum_extension_version: control.minimumVersion,
+      paused_suppliers: control.pausedSuppliers,
       latest_extension_version: '1.0.0',
       support_url: 'https://sellersuit.com/support',
       dashboard_connect_url: 'https://sellersuit.com/dashboard/settings/extension',

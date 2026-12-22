@@ -10,7 +10,7 @@ const db = supabase as any;
 
 /** Where a setting's changes are filed in the audit log. */
 export interface SettingRef {
-  entityType: "admin_settings" | "description_config";
+  entityType: "admin_settings" | "description_config" | "app_config" | "listing_templates";
   entityId: string;
 }
 

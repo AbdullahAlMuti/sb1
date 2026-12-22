@@ -41,6 +41,8 @@ export const keys = {
   storeDesigns: entity("store_designs"),
   shopifyPages: entity("shopify_page_settings"),
   settings: entity("admin_settings"),
+  appConfig: entity("app_config"),
+  listingTemplates: entity("listing_templates"),
   descriptionRules: entity("description_config"),
   overview: entity("admin_overview"),
 } as const;
