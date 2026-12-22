@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@repo/ui/components/ui/alert-dialog";
+import { Input } from "@repo/ui/components/ui/input";
 import { Label } from "@repo/ui/components/ui/label";
 import { Textarea } from "@repo/ui/components/ui/textarea";
 import { cn } from "@repo/ui/lib/utils";
@@ -27,6 +28,8 @@ interface ConfirmDialogProps {
   destructive?: boolean;
   /** Require a typed reason (≥5 chars) before confirm is enabled. */
   reasonRequired?: boolean;
+  /** Text the operator has to type first, for what cannot be undone. */
+  typeToConfirm?: string;
   /** Receives the typed reason (empty string when not required). */
   onConfirm: (reason: string) => Promise<void> | void;
 }
@@ -45,22 +48,27 @@ export function ConfirmDialog({
   confirmLabel = "Confirm",
   destructive = false,
   reasonRequired = false,
+  typeToConfirm,
   onConfirm,
 }: ConfirmDialogProps) {
   const [reason, setReason] = useState("");
+  const [typed, setTyped] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (open) {
       setReason("");
+      setTyped("");
       setSubmitting(false);
     }
   }, [open]);
 
   const reasonOk = !reasonRequired || reason.trim().length >= MIN_REASON;
 
+  const ready = reasonOk && (!typeToConfirm || typed.trim().toLowerCase() === typeToConfirm.toLowerCase());
+
   const handleConfirm = async () => {
-    if (!reasonOk || submitting) return;
+    if (!ready || submitting) return;
     setSubmitting(true);
     try {
       await onConfirm(reason.trim());
@@ -100,6 +108,13 @@ export function ConfirmDialog({
           </div>
         )}
 
+        {typeToConfirm && (
+          <div className="space-y-2">
+            <Label htmlFor="confirm-typed" className="break-all">Type {typeToConfirm} to confirm</Label>
+            <Input id="confirm-typed" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          </div>
+        )}
+
         <AlertDialogFooter>
           <AlertDialogCancel disabled={submitting}>Cancel</AlertDialogCancel>
           <AlertDialogAction
@@ -107,7 +122,7 @@ export function ConfirmDialog({
               e.preventDefault();
               void handleConfirm();
             }}
-            disabled={!reasonOk || submitting}
+            disabled={!ready || submitting}
             className={cn(destructive && "bg-destructive hover:bg-destructive/90")}
           >
             {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

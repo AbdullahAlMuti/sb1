@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAdminMutation } from "@/core/data/mutate";
 import { rpc, invokeFn, list } from "@/core/data/resource";
 import { keys } from "@/core/data/keys";
+import { collectCustomerData, saveAsFile } from "./customerData";
 
 /**
  * All operator actions on a user, each wired to the existing audited admin RPC
@@ -66,4 +67,19 @@ export function useVerifyEmail(userId: string) {
     invalidate: userInvalidation(userId),
     successMessage: "Email verified",
   });
+}
+
+/** Writes the audit entry on the server, then saves the file on this computer. */
+export function useDownloadData(userId: string) {
+  return useAdminMutation<(done: number, total: number) => void, unknown>(
+    async (onProgress) => saveAsFile(`sellersuit-customer-${userId}.json`, await collectCustomerData(userId, onProgress)),
+    { invalidate: [keys.audit.all], successMessage: "Customer data downloaded" },
+  );
+}
+
+export function useDeleteCustomer(userId: string, onDeleted: () => void) {
+  return useAdminMutation<{ email: string; reason: string }, unknown>(
+    ({ email, reason }) => rpc("delete_customer_admin", { p_user_id: userId, p_email: email, p_reason: reason }),
+    { invalidate: [keys.users.all, keys.audit.all, keys.overview.all], successMessage: "Account deleted", onSuccess: onDeleted },
+  );
 }
