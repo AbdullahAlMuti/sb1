@@ -37,15 +37,15 @@
     let depth = 0;
     let quote = null;
     for (let i = startIdx; i < text.length; i++) {
-      const ch = text[i];
+      const char = text[i];
       if (quote) {
-        if (ch === '\\') { i++; continue; }
-        if (ch === quote) quote = null;
+        if (char === '\\') { i++; continue; }
+        if (char === quote) quote = null;
         continue;
       }
-      if (ch === '"' || ch === "'") { quote = ch; continue; }
-      if (ch === open) depth++;
-      else if (ch === close) {
+      if (char === '"' || char === "'") { quote = char; continue; }
+      if (char === open) depth++;
+      else if (char === close) {
         depth--;
         if (depth === 0) return text.slice(startIdx, i + 1);
       }
@@ -59,21 +59,21 @@
    * balance-scanned; strings and primitives are taken to the next delimiter.
    */
   function _extractKeyedValue(text, key) {
-    const re = new RegExp('["\']?' + key + '["\']?\\s*:', 'g');
-    let m;
-    while ((m = re.exec(text)) !== null) {
+    const keyPattern = new RegExp('["\']?' + key + '["\']?\\s*:', 'g');
+    let keyMatch;
+    while ((keyMatch = keyPattern.exec(text)) !== null) {
       // Skip matches where `key` is a suffix of a longer identifier
-      const before = text[m.index - 1];
+      const before = text[keyMatch.index - 1];
       if (before && /[A-Za-z0-9_$]/.test(before)) continue;
-      let i = m.index + m[0].length;
+      let i = keyMatch.index + keyMatch[0].length;
       while (i < text.length && /\s/.test(text[i])) i++;
-      const ch = text[i];
-      if (ch === '{' || ch === '[') return _extractBalanced(text, i);
-      if (ch === '"' || ch === "'") {
+      const firstChar = text[i];
+      if (firstChar === '{' || firstChar === '[') return _extractBalanced(text, i);
+      if (firstChar === '"' || firstChar === "'") {
         let j = i + 1;
         while (j < text.length) {
           if (text[j] === '\\') { j += 2; continue; }
-          if (text[j] === ch) return text.slice(i, j + 1);
+          if (text[j] === firstChar) return text.slice(i, j + 1);
           j++;
         }
         return null;
@@ -128,11 +128,11 @@
       // seek key start
       while (i < raw.length && raw[i] !== '"' && raw[i] !== "'" && raw[i] !== '}') i++;
       if (i >= raw.length || raw[i] === '}') break;
-      const q = raw[i];
+      const quoteChar = raw[i];
       let j = i + 1;
       while (j < raw.length) {
         if (raw[j] === '\\') { j += 2; continue; }
-        if (raw[j] === q) break;
+        if (raw[j] === quoteChar) break;
         j++;
       }
       const key = raw.slice(i + 1, j).replace(/\\(['"])/g, '$1');
@@ -146,9 +146,9 @@
           // group per image object: split on '},' boundaries is fragile; collect
           // sequential pairs and start a new image whenever a field repeats.
           let cur = {};
-          let em;
-          while ((em = entryRe.exec(valRaw)) !== null) {
-            const [, field, url] = em;
+          let fieldMatch;
+          while ((fieldMatch = entryRe.exec(valRaw)) !== null) {
+            const [, field, url] = fieldMatch;
             if (cur[field] !== undefined) { imgs.push(cur); cur = {}; }
             cur[field] = url.replace(/\\/g, '');
           }
@@ -165,27 +165,28 @@
 
   /** Clean one spec key/value pair; returns null when it is junk. */
   function _cleanSpecPair(key, val) {
-    const k = String(key || '').replace(/[\u200e\u200f]/g, '').replace(/\s+/g, ' ').replace(/\s*:\s*$/, '').trim();
-    const v = String(val || '').replace(/[\u200e\u200f]/g, '').replace(/\s+/g, ' ').trim();
-    if (!k || !v) return null;
+    const cleanKey = String(key || '').replace(/[\u200e\u200f]/g, '').replace(/\s+/g, ' ').replace(/\s*:\s*$/, '').trim();
+    const cleanValue = String(val || '').replace(/[\u200e\u200f]/g, '').replace(/\s+/g, ' ').trim();
+    if (!cleanKey || !cleanValue) return null;
     const JUNK = /^(customer reviews|best sellers rank|asin|date first available)$/i;
-    if (JUNK.test(k)) return null;
-    if (v.length > 500) return null;
-    return [k, v];
+    if (JUNK.test(cleanKey)) return null;
+    if (cleanValue.length > 500) return null;
+    return [cleanKey, cleanValue];
   }
 
   // ─── DOM readers (all optional, all guarded) ────────────────────────────────
 
+  /** Text of every script on the page, one entry per script. */
   function _scriptsText() {
     let all = [];
     try {
-      document.querySelectorAll('script').forEach(s => { if (s.textContent) all.push(s.textContent); });
+      document.querySelectorAll('script').forEach(script => { if (script.textContent) all.push(script.textContent); });
     } catch (_) {}
     return all;
   }
 
   function _findScript(texts, marker) {
-    for (const t of texts) if (t.includes(marker)) return t;
+    for (const text of texts) if (text.includes(marker)) return text;
     return null;
   }
 
@@ -206,8 +207,8 @@
       visualDimensions:           get('visualDimensions'),
       parentAsin:                 (() => {
         const raw = _extractKeyedValue(twisterText, 'parentAsin');
-        const v = _parseFragment(raw);
-        return typeof v === 'string' ? v : null;
+        const parsed = _parseFragment(raw);
+        return typeof parsed === 'string' ? parsed : null;
       })(),
     };
     // Derive asinToDimensionIndexMap from dimensionToAsinMap (same inversion v1 does)
@@ -223,11 +224,12 @@
     return fields;
   }
 
+  /** Reads "$1,299.00", "1.299,00 €" and similar into { price, symbol }; null when there is no price. */
   function _cleanPriceText(str) {
     if (!str) return null;
-    let decoded = str.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-    decoded = decoded.replace(/&#x([0-9a-fA-F]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
-                     .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(parseInt(d, 10)));
+    let decoded = str.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    decoded = decoded.replace(/&#x([0-9a-fA-F]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+                     .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)));
     const currencyRegex = /(A\$|C\$|R\$|\$|£|€|¥|₹)\s*(\d[\d.,\s]*\d|\d)|(\d[\d.,\s]*\d|\d)\s*(A\$|C\$|R\$|\$|£|€|¥|₹)/;
     const match = decoded.match(currencyRegex);
     if (match) {
@@ -247,6 +249,7 @@
       if (lastComma !== -1 && lastDot !== -1) {
         decimalSep = lastComma > lastDot ? ',' : '.';
       } else if (lastComma !== -1) {
+        // One separator followed by three digits is a thousands mark, not a decimal.
         if (rawNum.length - lastComma === 4) {
           decimalSep = '.';
         } else {
@@ -278,33 +281,34 @@
 
   // A price node that is NOT what the buyer pays: struck-through list/"was"
   // price, "typical price" basis, or a per-unit price ($0.50/Count).
-  function _isNonPayablePrice(el) {
+  function _isNonPayablePrice(priceEl) {
     try {
-      const cls = ' ' + (el.className && typeof el.className === 'string' ? el.className : '') + ' ';
+      const cls = ' ' + (priceEl.className && typeof priceEl.className === 'string' ? priceEl.className : '') + ' ';
       const isToPay = cls.includes(' priceToPay ') || cls.includes(' apexPriceToPay ');
-      if (el.getAttribute && el.getAttribute('data-a-strike') === 'true') return true;
+      if (priceEl.getAttribute && priceEl.getAttribute('data-a-strike') === 'true') return true;
       if (cls.includes(' a-text-price ') && !isToPay) return true;
-      if (el.closest && el.closest('.basisPrice, .pricePerUnit, [data-a-strike="true"], #listPrice, .a-text-strike')) return true;
+      if (priceEl.closest && priceEl.closest('.basisPrice, .pricePerUnit, [data-a-strike="true"], #listPrice, .a-text-strike')) return true;
     } catch (_) {}
     return false;
   }
 
+  /** The price the buyer pays: Amazon's own price JSON first, then the visible price blocks. */
   function _getBuyboxFromDom(targetAsin, root) {
     root = root || document;
     try {
       const el = root.querySelector('.twister-plus-buying-options-price-data');
       if (el && el.textContent) {
         try {
-          const p = JSON.parse(el.textContent);
-          const g = p && p.desktop_buybox_group_1;
-          if (g && g.length > 0) {
+          const priceData = JSON.parse(el.textContent);
+          const offers = priceData && priceData.desktop_buybox_group_1;
+          if (offers && offers.length > 0) {
             // Entries can carry per-ASIN prices; match the target variant when
             // asked so a stale buybox render can't mislabel a sibling's price.
             if (targetAsin) {
-              const hit = g.find(e => e && e.asin && e.asin.toUpperCase() === targetAsin.toUpperCase());
+              const hit = offers.find(entry => entry && entry.asin && entry.asin.toUpperCase() === targetAsin.toUpperCase());
               if (hit) return hit;
             }
-            return g[0];
+            return offers[0];
           }
         } catch (_) {}
       }
@@ -356,6 +360,7 @@
     return null;
   }
 
+  /** Largest quantity the page offers, used as the stock estimate; 1 when there is no picker. */
   function _getQuantityFromDom(root) {
     try {
       const sel = (root || document).querySelector('select[name="quantity"]');
@@ -369,14 +374,15 @@
   // A bare "$" is ambiguous: amazon.ca and amazon.com.au print CAD/AUD with it.
   // The storefront host decides; an explicit symbol (C$, £, €) still wins.
   function _currencyForHost(host) {
-    const h = String(host || '').toLowerCase();
-    if (/(^|\.)amazon\.ca$/.test(h)) return 'CAD';
-    if (/(^|\.)amazon\.com\.au$/.test(h)) return 'AUD';
-    if (/(^|\.)amazon\.co\.uk$/.test(h)) return 'GBP';
-    if (/(^|\.)amazon\.de$/.test(h)) return 'EUR';
+    const hostname = String(host || '').toLowerCase();
+    if (/(^|\.)amazon\.ca$/.test(hostname)) return 'CAD';
+    if (/(^|\.)amazon\.com\.au$/.test(hostname)) return 'AUD';
+    if (/(^|\.)amazon\.co\.uk$/.test(hostname)) return 'GBP';
+    if (/(^|\.)amazon\.de$/.test(hostname)) return 'EUR';
     return 'USD';
   }
 
+  /** Currency code for a symbol; a bare "$" or an unknown symbol uses the storefront's currency. */
   function _resolveCurrency(sym) {
     let host = '';
     try { host = location.hostname || location.host || ''; } catch (_) {}
@@ -391,17 +397,18 @@
    * (null means "not stated" — callers must not treat it as free).
    */
   function _parseShippingCost(text) {
-    const t = String(text || '').replace(/\s+/g, ' ');
-    if (!t) return null;
-    const paid = t.match(/(?:A\$|C\$|\$|£|€)\s*(\d+(?:[.,]\d{1,2})?)\s*(?:delivery|shipping)/i);
+    const message = String(text || '').replace(/\s+/g, ' ');
+    if (!message) return null;
+    const paid = message.match(/(?:A\$|C\$|\$|£|€)\s*(\d+(?:[.,]\d{1,2})?)\s*(?:delivery|shipping)/i);
     if (paid) {
-      const n = parseFloat(paid[1].replace(',', '.'));
-      return n >= 0 ? n : null;
+      const cost = parseFloat(paid[1].replace(',', '.'));
+      return cost >= 0 ? cost : null;
     }
-    if (/\bfree\b[^.]{0,40}\b(delivery|shipping)\b/i.test(t)) return 0;
+    if (/\bfree\b[^.]{0,40}\b(delivery|shipping)\b/i.test(message)) return 0;
     return null;
   }
 
+  /** True when the page says the item can be bought, or says nothing about stock. */
   function _checkStock(root) {
     try {
       const el = (root || document).querySelector('#availability');
@@ -414,29 +421,29 @@
         /^en stock/, /^solo quedan? \d+ en stock/,
         /^op voorraad/, /^nog maar \d+ op voorraad/,
         /^il ne reste plus que \d+/, /^disponibilit/,
-      ].some(p => p.test(txt));
+      ].some(pattern => pattern.test(txt));
     } catch (_) { return true; }
   }
 
-  function _decodeText(s) {
-    if (!s) return '';
+  function _decodeText(str) {
+    if (!str) return '';
     const ents = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&#39;': "'", '&nbsp;': ' ' };
-    let out = s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-    out = out.replace(/&#x([0-9a-fA-F]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
-    out = out.replace(/&#(\d+);/g, (_, d) => String.fromCharCode(parseInt(d, 10)));
-    out = out.replace(/&(?:#(?:x[0-9a-fA-F]+|\d+)|[a-zA-Z]+);/gi, m => ents[m.toLowerCase()] ?? m);
+    let out = str.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    out = out.replace(/&#x([0-9a-fA-F]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    out = out.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)));
+    out = out.replace(/&(?:#(?:x[0-9a-fA-F]+|\d+)|[a-zA-Z]+);/gi, entity => ents[entity.toLowerCase()] ?? entity);
     return out;
   }
 
   function _normalizeBrandText(text) {
-    const t = _decodeText(String(text || ''))
+    const brand = _decodeText(String(text || ''))
       .replace(/\s+/g, ' ')
       .replace(/^Brand\s*:\s*/i, '')
       .replace(/^Visit\s+the\s+/i, '')
       .replace(/^Shop\s+the\s+/i, '')
       .replace(/\s+Store$/i, '')
       .trim();
-    return /^(store|brand)$/i.test(t) ? '' : t;
+    return /^(store|brand)$/i.test(brand) ? '' : brand;
   }
 
   function _getRatingReviewFromDom() {
@@ -469,8 +476,8 @@
    */
   function _collectSpecsDom() {
     const specs = {};
-    const addPair = (k, v) => {
-      const pair = _cleanSpecPair(k, v);
+    const addPair = (key, val) => {
+      const pair = _cleanSpecPair(key, val);
       if (pair && specs[pair[0]] === undefined) specs[pair[0]] = pair[1];
     };
     try {
@@ -489,11 +496,11 @@
     } catch (_) {}
     try {
       // detail bullets: "<b>Key :</b> Value" inside li > span.a-list-item
-      document.querySelectorAll('#detailBullets_feature_div li .a-list-item').forEach(li => {
-        const bold = li.querySelector('.a-text-bold');
+      document.querySelectorAll('#detailBullets_feature_div li .a-list-item').forEach(item => {
+        const bold = item.querySelector('.a-text-bold');
         if (!bold) return;
         const key = bold.textContent;
-        const val = li.textContent.replace(bold.textContent, '');
+        const val = item.textContent.replace(bold.textContent, '');
         addPair(key, val);
       });
     } catch (_) {}
@@ -512,14 +519,14 @@
     const seen = new Set();
     const images = [];
     const push = url => {
-      const u = _stripSizeModifier(url);
-      if (u && !seen.has(u)) { seen.add(u); images.push(u); }
+      const fullSizeUrl = _stripSizeModifier(url);
+      if (fullSizeUrl && !seen.has(fullSizeUrl)) { seen.add(fullSizeUrl); images.push(fullSizeUrl); }
     };
     try {
       const atf = _findScript(texts, 'ImageBlockATF');
       if (atf) {
-        const ci = _extractColorImages(atf);
-        const initial = ci.initial || ci[Object.keys(ci)[0]];
+        const colorImages = _extractColorImages(atf);
+        const initial = colorImages.initial || colorImages[Object.keys(colorImages)[0]];
         (initial || []).forEach(img => push(img.hiRes || img.large || img.thumb));
       }
     } catch (_) {}
@@ -551,13 +558,13 @@
   // "Amazon Renewed" store byline, and the selected buying-option label
   // ("Refurbished - Excellent", "Used - Like New").
   function _detectCondition(title, byline, buyingOptionText) {
-    const t = String(title || '');
-    const b = String(byline || '');
-    const o = String(buyingOptionText || '');
-    if (/^\s*used\b/i.test(o) || /\(\s*used\s*\)\s*$/i.test(t)) return 'Used';
-    if (/^\s*(refurbished|renewed)\b/i.test(o) ||
-        /\(\s*(renewed|refurbished|certified refurbished)(\s+premium)?\s*\)/i.test(t) ||
-        /\bamazon renewed\b/i.test(b)) return 'Refurbished';
+    const titleText = String(title || '');
+    const bylineText = String(byline || '');
+    const offerLabel = String(buyingOptionText || '');
+    if (/^\s*used\b/i.test(offerLabel) || /\(\s*used\s*\)\s*$/i.test(titleText)) return 'Used';
+    if (/^\s*(refurbished|renewed)\b/i.test(offerLabel) ||
+        /\(\s*(renewed|refurbished|certified refurbished)(\s+premium)?\s*\)/i.test(titleText) ||
+        /\bamazon renewed\b/i.test(bylineText)) return 'Refurbished';
     return 'New';
   }
 
@@ -583,6 +590,7 @@
     if (_isBotCheck(document, url)) throw new Error(BOT_CHECK_MESSAGE);
   }
 
+  /** Fields that are the same for every variant: title, brand, text, category, rating and shipping. */
   function _baseFields() {
     const currentAsin = document.querySelector('input#ASIN, input#asin')?.value ||
       window.location.pathname.match(/\/(?:dp|gp\/aw\/d)\/([A-Z0-9]{10})/)?.[1] || '';
@@ -590,7 +598,7 @@
     const brandEl = document.querySelector('#bylineInfo');
     const brand = brandEl ? _normalizeBrandText(brandEl.textContent) : '';
     const _texts = sel => Array.from(document.querySelectorAll(sel))
-      .map(el => (el.textContent || '').replace(/\s+/g, ' ').trim()).filter(t => t.length > 5);
+      .map(el => (el.textContent || '').replace(/\s+/g, ' ').trim()).filter(line => line.length > 5);
     let bulletPoints = _texts('#feature-bullets li span.a-list-item');
     // Newer "product facts" layout has no #feature-bullets block.
     if (bulletPoints.length === 0) bulletPoints = _texts('#productFactsDesktopExpander li span.a-list-item, #productFactsDesktop_feature_div li span.a-list-item');
@@ -600,7 +608,7 @@
     if (!description) {
       const seen = new Set();
       description = _texts('#aplus p, #aplus h3, #aplus h4, #aplus li')
-        .filter(t => !seen.has(t) && seen.add(t)).join(' ').slice(0, 4000);
+        .filter(line => !seen.has(line) && seen.add(line)).join(' ').slice(0, 4000);
     }
     const category = Array.from(
       document.querySelectorAll('#wayfinding-breadcrumbs_container li a, .a-breadcrumb a')
@@ -627,40 +635,42 @@
 
   // ─── Variant attr/img mapping ───────────────────────────────────────────────
 
-  function _attrsForAsin(tw, asin) {
+  /** Option names and values of one variant, e.g. { Color: { productName: "Red" } }. */
+  function _attrsForAsin(twister, asin) {
     const attrs = {};
-    const display = tw.dimensionValuesDisplayData && tw.dimensionValuesDisplayData[asin];
-    const dims = Array.isArray(tw.dimensions) ? tw.dimensions : [];
-    const labelFor = (dim, i) =>
-      (tw.variationDisplayLabels && tw.variationDisplayLabels[dim]) ||
-      (Array.isArray(tw.dimensionsDisplay) && tw.dimensionsDisplay[i]) || dim;
+    const display = twister.dimensionValuesDisplayData && twister.dimensionValuesDisplayData[asin];
+    const dims = Array.isArray(twister.dimensions) ? twister.dimensions : [];
+    const labelFor = (dim, dimIdx) =>
+      (twister.variationDisplayLabels && twister.variationDisplayLabels[dim]) ||
+      (Array.isArray(twister.dimensionsDisplay) && twister.dimensionsDisplay[dimIdx]) || dim;
     if (Array.isArray(display)) {
-      display.forEach((val, i) => {
-        const dim = dims[i];
-        if (dim != null && val != null) attrs[labelFor(dim, i)] = { productName: _decodeText(String(val)) };
+      display.forEach((val, dimIdx) => {
+        const dim = dims[dimIdx];
+        if (dim != null && val != null) attrs[labelFor(dim, dimIdx)] = { productName: _decodeText(String(val)) };
       });
     }
     return attrs;
   }
 
-  function _imageForVariant(tw, attrs, colorImagesMap) {
+  /** Pictures belonging to one variant, plus the option they vary by. */
+  function _imageForVariant(twister, attrs, colorImagesMap) {
     const none = { img: undefined, images: [], imgProp: undefined };
     try {
-      const dims = Array.isArray(tw.dimensions) ? tw.dimensions : [];
-      const labelOf = (d) => {
-        const i = dims.indexOf(d);
-        return (tw.variationDisplayLabels && tw.variationDisplayLabels[d]) ||
-               (Array.isArray(tw.dimensionsDisplay) && i >= 0 && tw.dimensionsDisplay[i]) || d;
+      const dims = Array.isArray(twister.dimensions) ? twister.dimensions : [];
+      const labelOf = (dim) => {
+        const i = dims.indexOf(dim);
+        return (twister.variationDisplayLabels && twister.variationDisplayLabels[dim]) ||
+               (Array.isArray(twister.dimensionsDisplay) && i >= 0 && twister.dimensionsDisplay[i]) || dim;
       };
-      const norm = k => String(k).toLowerCase().replace(/\s+/g, ' ').trim();
+      const norm = key => String(key).toLowerCase().replace(/\s+/g, ' ').trim();
       const byKey = {};
-      Object.keys(colorImagesMap || {}).forEach(k => { if (k !== 'initial') byKey[norm(k)] = colorImagesMap[k]; });
+      Object.keys(colorImagesMap || {}).forEach(color => { if (color !== 'initial') byKey[norm(color)] = colorImagesMap[color]; });
       if (Object.keys(byKey).length === 0) return none;
 
       // This variant's values in twister dimension order.
       const parts = dims
-        .map(d => ({ dim: d, label: labelOf(d), value: attrs[labelOf(d)] && attrs[labelOf(d)].productName }))
-        .filter(x => x.value != null && String(x.value).trim() !== '');
+        .map(dim => ({ dim: dim, label: labelOf(dim), value: attrs[labelOf(dim)] && attrs[labelOf(dim)].productName }))
+        .filter(part => part.value != null && String(part.value).trim() !== '');
       if (parts.length === 0) return none;
 
       // colorImages keys are the values of the "visual" dimensions joined by a
@@ -671,29 +681,29 @@
       // "Light Blue" the "Light Green" photos. Prefer the declared visual
       // dimensions, then the most specific (longest) subset.
       const candidates = [];
-      const declared = Array.isArray(tw.visualDimensions) ? tw.visualDimensions : [];
-      if (declared.length) candidates.push(parts.filter(x => declared.includes(x.dim)));
-      const n = parts.length;
+      const declared = Array.isArray(twister.visualDimensions) ? twister.visualDimensions : [];
+      if (declared.length) candidates.push(parts.filter(part => declared.includes(part.dim)));
+      const partCount = parts.length;
       const subsets = [];
-      for (let mask = 1; mask < (1 << n); mask++) {
-        subsets.push(parts.filter((_, i) => mask & (1 << i)));
+      for (let mask = 1; mask < (1 << partCount); mask++) {
+        subsets.push(parts.filter((_, bit) => mask & (1 << bit)));
       }
-      subsets.sort((x, y) => y.length - x.length);
+      subsets.sort((a, b) => b.length - a.length);
       candidates.push(...subsets);
 
       for (const subset of candidates) {
         if (!subset.length) continue;
-        const set = byKey[norm(subset.map(x => x.value).join(' '))];
+        const set = byKey[norm(subset.map(part => part.value).join(' '))];
         if (!set || !set.length) continue;
         const urls = [];
-        set.forEach(im => {
-          const u = _stripSizeModifier(im && (im.hiRes || im.large || im.thumb));
-          if (u && !urls.includes(u)) urls.push(u);
+        set.forEach(image => {
+          const fullSizeUrl = _stripSizeModifier(image && (image.hiRes || image.large || image.thumb));
+          if (fullSizeUrl && !urls.includes(fullSizeUrl)) urls.push(fullSizeUrl);
         });
         if (!urls.length) continue;
         // eBay groups variation pictures by ONE aspect: the colour-like
         // dimension of the match, else the last matched dimension.
-        const colorPart = subset.find(x => /colou?r/i.test(x.dim) || /colou?r/i.test(x.label));
+        const colorPart = subset.find(part => /colou?r/i.test(part.dim) || /colou?r/i.test(part.label));
         return { img: urls[0], images: urls, imgProp: (colorPart || subset[subset.length - 1]).label };
       }
       return none;
@@ -706,18 +716,19 @@
 
   function _getBuyboxAndQtyFromDom(targetAsin) {
     const isAvailable = _checkStock();
-    const bb = _getBuyboxFromDom(targetAsin);
+    const buybox = _getBuyboxFromDom(targetAsin);
     const qty = isAvailable ? (_getQuantityFromDom() || 1) : 0;
     return {
-      price: bb ? bb.priceAmount : null,
-      currency: bb ? _resolveCurrency(bb.currencySymbol) : 'USD',
+      price: buybox ? buybox.priceAmount : null,
+      currency: buybox ? _resolveCurrency(buybox.currencySymbol) : 'USD',
       quantity: qty
     };
   }
 
+  /** Short fingerprint of the visible price, used to notice when it changes. */
   function _buyboxSignature() {
-    const bb = _getBuyboxFromDom();
-    return bb ? `${bb.priceAmount}|${bb.currencySymbol || ''}` : '';
+    const buybox = _getBuyboxFromDom();
+    return buybox ? `${buybox.priceAmount}|${buybox.currencySymbol || ''}` : '';
   }
 
   // Same-origin hidden-iframe enrichment: on modern inline-twister pages a
@@ -726,32 +737,32 @@
   // rendered in a hidden iframe instead and its hydrated DOM is read directly.
   async function _iframeScrapeVariant(asin, budgetMs) {
     budgetMs = budgetMs || 9000;
-    let fr;
+    let frame;
     try {
-      fr = document.createElement('iframe');
-      fr.setAttribute('aria-hidden', 'true');
-      fr.style.cssText =
+      frame = document.createElement('iframe');
+      frame.setAttribute('aria-hidden', 'true');
+      frame.style.cssText =
         'position:fixed;width:1200px;height:900px;left:-99999px;top:0;visibility:hidden;pointer-events:none;';
-      fr.src = `${location.origin}/dp/${encodeURIComponent(asin)}?th=1&psc=1`;
-      document.body.appendChild(fr);
-      const t0 = Date.now();
+      frame.src = `${location.origin}/dp/${encodeURIComponent(asin)}?th=1&psc=1`;
+      document.body.appendChild(frame);
+      const startedAt = Date.now();
       let asinMatched = false;
       let firstPoll = true;
-      while (Date.now() - t0 < budgetMs) {
+      while (Date.now() - startedAt < budgetMs) {
         if (!firstPoll) await _sleep(400);
         firstPoll = false;
         let doc;
-        try { doc = fr.contentDocument; } catch (_) { continue; }
+        try { doc = frame.contentDocument; } catch (_) { continue; }
         if (!doc || !doc.body) continue;
         const cur = doc.querySelector('input#ASIN, input#asin')?.value || '';
         if (cur.toUpperCase() !== asin.toUpperCase()) continue;
         asinMatched = true;
-        const bb = _getBuyboxFromDom(asin, doc);
-        if (bb && bb.priceAmount > 0) {
+        const buybox = _getBuyboxFromDom(asin, doc);
+        if (buybox && buybox.priceAmount > 0) {
           const avail = _checkStock(doc);
           return {
-            price: bb.priceAmount,
-            currency: _resolveCurrency(bb.currencySymbol || '$'),
+            price: buybox.priceAmount,
+            currency: _resolveCurrency(buybox.currencySymbol || '$'),
             quantity: avail ? (_getQuantityFromDom(doc) || 1) : 0,
           };
         }
@@ -762,7 +773,7 @@
     } catch (_) {
       /* fall through — caller keeps fallback pricing */
     } finally {
-      try { if (fr) fr.remove(); } catch (_) {}
+      try { if (frame) frame.remove(); } catch (_) {}
     }
     return null;
   }
@@ -788,12 +799,12 @@
       if (_isBotCheck(doc, resp.url)) return { captcha: true };
       const cur = doc.querySelector('input#ASIN, input#asin')?.value || '';
       if (cur.toUpperCase() !== String(asin).toUpperCase()) return null; // redirected to a sibling — not this variant's data
-      const bb = _getBuyboxFromDom(asin, doc);
-      if (bb && bb.priceAmount > 0) {
+      const buybox = _getBuyboxFromDom(asin, doc);
+      if (buybox && buybox.priceAmount > 0) {
         const avail = _checkStock(doc);
         return {
-          price: bb.priceAmount,
-          currency: _resolveCurrency(bb.currencySymbol || '$'),
+          price: buybox.priceAmount,
+          currency: _resolveCurrency(buybox.currencySymbol || '$'),
           quantity: avail ? (_getQuantityFromDom(doc) || 1) : 0,
         };
       }
@@ -835,9 +846,9 @@
       '#corePrice_feature_div, #corePriceDisplay_desktop_feature_div, #apex_desktop, #ppd'
     ) || document.body;
     let mutated = false;
-    const mo = new MutationObserver(() => { mutated = true; });
+    const priceObserver = new MutationObserver(() => { mutated = true; });
     try {
-      mo.observe(priceRoot, { subtree: true, childList: true, characterData: true });
+      priceObserver.observe(priceRoot, { subtree: true, childList: true, characterData: true });
     } catch (_) {}
     const start = Date.now();
     let last = _buyboxSignature();
@@ -856,23 +867,28 @@
         last = sig;
       }
     }
-    mo.disconnect();
+    priceObserver.disconnect();
   }
 
-  async function _selectVariant(tw, asin, varContainers, o, s) {
-    const dimIndices = tw.asinToDimensionIndexMap[asin];
+  /**
+   * Clicks the option for each dimension so the page switches to `asin`.
+   * optionsByContainer[n] lists the choices of the nth picker; dimKeyByContainer[n]
+   * names its dimension when the picker came from the inline layout.
+   */
+  async function _selectVariant(twister, asin, varContainers, optionsByContainer, dimKeyByContainer) {
+    const dimIndices = twister.asinToDimensionIndexMap[asin];
     if (!dimIndices) return;
-    for (let h = 0; h < dimIndices.length; h++) {
+    for (let containerIdx = 0; containerIdx < dimIndices.length; containerIdx++) {
       try {
-        const remappedDimKey = s[h];
-        const D = remappedDimKey ? tw.dimensions.findIndex(d => d === remappedDimKey) : -1;
-        if (D < 0 && o[h] === undefined) continue;
-        const optIdx = dimIndices[D >= 0 ? D : h];
-        const optionsForDim = o[h];
+        const remappedDimKey = dimKeyByContainer[containerIdx];
+        const remappedDimIdx = remappedDimKey ? twister.dimensions.findIndex(dim => dim === remappedDimKey) : -1;
+        if (remappedDimIdx < 0 && optionsByContainer[containerIdx] === undefined) continue;
+        const optIdx = dimIndices[remappedDimIdx >= 0 ? remappedDimIdx : containerIdx];
+        const optionsForDim = optionsByContainer[containerIdx];
         if (!optionsForDim) continue;
         const optEntry = optionsForDim[optIdx];
         if (!optEntry) continue;
-        const container = varContainers[h];
+        const container = varContainers[containerIdx];
 
         if (typeof optEntry === 'string') {
           const hasDropdown = container && container.querySelectorAll('option').length > 0;
@@ -902,7 +918,8 @@
     }
   }
 
-  async function _clickAndScrapeVariant(tw, asin, varContainers, o, s) {
+  /** Switches the page to `asin` and reads its price; price is null if the page never switched. */
+  async function _clickAndScrapeVariant(twister, asin, varContainers, optionsByContainer, dimKeyByContainer) {
     const alreadySelected =
       (document.querySelector('input#ASIN, input#asin')?.value || '').toUpperCase() === asin.toUpperCase();
     if (alreadySelected) {
@@ -912,7 +929,7 @@
     }
 
     const prevSig = _buyboxSignature();
-    await _selectVariant(tw, asin, varContainers, o, s);
+    await _selectVariant(twister, asin, varContainers, optionsByContainer, dimKeyByContainer);
     let matched = false;
     let retries = 0;
     const maxRetries = 10; // Wait up to 1s
@@ -939,10 +956,10 @@
     try {
       const el = document.querySelector('.twister-plus-buying-options-price-data');
       if (el && el.textContent) {
-        const p = JSON.parse(el.textContent);
-        const g = p && p.desktop_buybox_group_1;
-        const hit = Array.isArray(g)
-          ? g.find(e => e && e.asin && e.asin.toUpperCase() === asin.toUpperCase())
+        const priceData = JSON.parse(el.textContent);
+        const offers = priceData && priceData.desktop_buybox_group_1;
+        const hit = Array.isArray(offers)
+          ? offers.find(entry => entry && entry.asin && entry.asin.toUpperCase() === asin.toUpperCase())
           : null;
         if (hit && hit.priceAmount > 0) {
           return {
@@ -958,6 +975,11 @@
 
   // ─── Public API ──────────────────────────────────────────────────────────────
 
+  /**
+   * Scrapes the product and every variant. Variants are listed from page data, then
+   * priced in tiers: swatch, visible page, clicks, fetch, hidden iframe. A variant no
+   * tier could price keeps price null and is left out of the listing.
+   */
   async function scrapeProductWithVariants(options) {
     options = options || {};
     const minQty = options.minQty || 0;
@@ -971,21 +993,21 @@
 
     // Twister fields — independent extraction
     const twisterText = _findScript(texts, 'twister-js-init-dpx-data') || _findScript(texts, 'dimensionToAsinMap');
-    const tw = twisterText ? _parseTwisterFields(twisterText) : {};
-    const parentAsin = tw.parentAsin || base.currentAsin;
+    const twister = twisterText ? _parseTwisterFields(twisterText) : {};
+    const parentAsin = twister.parentAsin || base.currentAsin;
 
     // colorImages map: union of all colorImages maps in all script blocks (including ATF and BTF)
     let colorImagesMap = {};
     try {
-      for (const t of texts) {
-        if (t.includes('colorImages')) {
-          const cleanText = t.includes('jQuery.parseJSON') ? t.replace(/\\'/g, "'") : t;
+      for (const scriptText of texts) {
+        if (scriptText.includes('colorImages')) {
+          const cleanText = scriptText.includes('jQuery.parseJSON') ? scriptText.replace(/\\'/g, "'") : scriptText;
           const parsed = _extractColorImages(cleanText);
           if (parsed && Object.keys(parsed).length > 0) {
-            for (const [k, val] of Object.entries(parsed)) {
-              if (k === 'initial' && colorImagesMap[k]) continue;
-              if (!colorImagesMap[k] || val.length > colorImagesMap[k].length) {
-                colorImagesMap[k] = val;
+            for (const [color, colorSet] of Object.entries(parsed)) {
+              if (color === 'initial' && colorImagesMap[color]) continue;
+              if (!colorImagesMap[color] || colorSet.length > colorImagesMap[color].length) {
+                colorImagesMap[color] = colorSet;
               }
             }
           }
@@ -996,13 +1018,13 @@
     const images = _collectImages(texts, colorImagesMap);
     const inStock = _checkStock();
 
-    const hasTwister = tw.dimensionValuesDisplayData &&
-      Object.keys(tw.dimensionValuesDisplayData).length > 1 &&
-      Array.isArray(tw.dimensions) && tw.dimensions.length > 0;
+    const hasTwister = twister.dimensionValuesDisplayData &&
+      Object.keys(twister.dimensionValuesDisplayData).length > 1 &&
+      Array.isArray(twister.dimensions) && twister.dimensions.length > 0;
 
-    const bb = _getBuyboxFromDom();
-    const basePrice    = bb ? bb.priceAmount : 0;
-    const baseCurrency = bb ? _resolveCurrency(bb.currencySymbol || '$') : 'USD';
+    const buybox = _getBuyboxFromDom();
+    const basePrice    = buybox ? buybox.priceAmount : 0;
+    const baseCurrency = buybox ? _resolveCurrency(buybox.currencySymbol || '$') : 'USD';
 
     let variants;
     let variantScanBlocked = false;
@@ -1010,8 +1032,8 @@
       // Single product — v1 threw "Cannot find buybox" here; v2 degrades.
       variants = [{
         attrs: {},
-        price: bb ? basePrice : null,
-        priceVerified: !!bb,
+        price: buybox ? basePrice : null,
+        priceVerified: !!buybox,
         currency: baseCurrency,
         quantity: _getQuantityFromDom() || 0,
         imgProp: undefined,
@@ -1019,9 +1041,9 @@
       }];
     } else {
       // 1) Enumerate every available variant from data FIRST.
-      variants = Object.keys(tw.dimensionValuesDisplayData).map(asin => {
-        const attrs = _attrsForAsin(tw, asin);
-        const { img, images: variantImages, imgProp } = _imageForVariant(tw, attrs, colorImagesMap);
+      variants = Object.keys(twister.dimensionValuesDisplayData).map(asin => {
+        const attrs = _attrsForAsin(twister, asin);
+        const { img, images: variantImages, imgProp } = _imageForVariant(twister, attrs, colorImagesMap);
         return {
           attrs,
           // NEVER a placeholder: a variant has a price only once one of the
@@ -1043,28 +1065,28 @@
       // (data-asin elements). No clicks, no races — seeds real per-variant
       // prices even when the click tier below can't switch the page.
       const domPriceMap = _harvestDomVariantPrices();
-      variants.forEach(v => {
-        const hit = domPriceMap[(v.supplierVariantId || '').toUpperCase()];
+      variants.forEach(variant => {
+        const hit = domPriceMap[(variant.supplierVariantId || '').toUpperCase()];
         if (hit) {
-          v.price = hit.price;
-          v.priceVerified = true;
-          v.currency = _resolveCurrency(hit.symbol);
-          v._priceFromDom = true;
+          variant.price = hit.price;
+          variant.priceVerified = true;
+          variant.currency = _resolveCurrency(hit.symbol);
+          variant._priceFromDom = true;
         }
       });
 
       // 1.6) The currently displayed variant is priced straight from the live
       // DOM — its buybox is already correct, no click or iframe needed.
       const curAsin = (document.querySelector('input#ASIN, input#asin')?.value || '').toUpperCase();
-      variants.forEach(v => {
-        if (!v._enriched && (v.supplierVariantId || '').toUpperCase() === curAsin) {
-          const d = _getBuyboxAndQtyFromDom(v.supplierVariantId);
-          if (d.price != null) {
-            v.price = d.price;
-            v.priceVerified = true;
-            if (d.currency) v.currency = d.currency;
-            v.quantity = d.quantity;
-            v._enriched = true;
+      variants.forEach(variant => {
+        if (!variant._enriched && (variant.supplierVariantId || '').toUpperCase() === curAsin) {
+          const reading = _getBuyboxAndQtyFromDom(variant.supplierVariantId);
+          if (reading.price != null) {
+            variant.price = reading.price;
+            variant.priceVerified = true;
+            if (reading.currency) variant.currency = reading.currency;
+            variant.quantity = reading.quantity;
+            variant._enriched = true;
           }
         }
       });
@@ -1079,43 +1101,43 @@
       } else {
         try {
           const originalAsin = base.currentAsin;
-          const o = [];
-          const s = {};
-          varContainers.forEach((container, l) => {
+          const optionsByContainer = [];
+          const dimKeyByContainer = {};
+          varContainers.forEach((container, containerIdx) => {
             const selectOpts = Array.from(container.querySelectorAll('option'))
               .filter(opt => !(opt.getAttribute('data-a-id') || '').includes('-1'))
               .map(opt => '#' + opt.getAttribute('data-a-id'));
             const liEls = Array.from(container.querySelectorAll('li'));
-            o[l] = [...selectOpts, ...liEls];
+            optionsByContainer[containerIdx] = [...selectOpts, ...liEls];
           });
-          document.querySelectorAll('div[id*="inline-twister-expander-content"]').forEach((el, l) => {
-            if (!o[l]) {
-              o[l] = Array.from(el.querySelectorAll('li'));
+          document.querySelectorAll('div[id*="inline-twister-expander-content"]').forEach((el, containerIdx) => {
+            if (!optionsByContainer[containerIdx]) {
+              optionsByContainer[containerIdx] = Array.from(el.querySelectorAll('li'));
               const suffix = el.id.replace('inline-twister-expander-content-', '');
-              if (suffix) s[l] = suffix;
+              if (suffix) dimKeyByContainer[containerIdx] = suffix;
             }
           });
 
-          for (const v of variants) {
-            if (v._enriched) continue;
+          for (const variant of variants) {
+            if (variant._enriched) continue;
             try {
-              const enr = await _clickAndScrapeVariant(tw, v.supplierVariantId, varContainers, o, s);
-              if (enr.price != null) {
-                v.price = enr.price;
-                v.priceVerified = true;
-                v._enriched = true;
+              const reading = await _clickAndScrapeVariant(twister, variant.supplierVariantId, varContainers, optionsByContainer, dimKeyByContainer);
+              if (reading.price != null) {
+                variant.price = reading.price;
+                variant.priceVerified = true;
+                variant._enriched = true;
               }
-              if (enr.currency) v.currency = enr.currency;
-              v.quantity = enr.quantity;
+              if (reading.currency) variant.currency = reading.currency;
+              variant.quantity = reading.quantity;
             } catch (err) {
-              console.warn(`[SS ScraperV2] failed to scrape variant ${v.supplierVariantId}:`, err);
+              console.warn(`[SS ScraperV2] failed to scrape variant ${variant.supplierVariantId}:`, err);
             }
           }
 
           // Click back to the original ASIN so the user's page stays on their selection
           if (originalAsin) {
             try {
-              await _selectVariant(tw, originalAsin, varContainers, o, s);
+              await _selectVariant(twister, originalAsin, varContainers, optionsByContainer, dimKeyByContainer);
             } catch (_) {}
           }
         } catch (e) {
@@ -1142,28 +1164,28 @@
       try {
         const fetchAvailable = typeof fetch === 'function' && typeof DOMParser !== 'undefined';
         const pendingFetch = fetchAvailable
-          ? variants.filter(v => !v._enriched && !v._unavailable && v.supplierVariantId)
+          ? variants.filter(variant => !variant._enriched && !variant._unavailable && variant.supplierVariantId)
           : [];
-        let fc = 0;
+        let cursor = 0;
         const fetchWorker = async () => {
-          while (fc < pendingFetch.length && !variantScanBlocked) {
-            const v = pendingFetch[fc++];
+          while (cursor < pendingFetch.length && !variantScanBlocked) {
+            const variant = pendingFetch[cursor++];
             const left = totalBudgetMs - (Date.now() - scanStart);
             if (left <= 0) return;
-            const enr = await _fetchScrapeVariant(v.supplierVariantId, Math.min(perVariantMs, left));
-            if (enr && enr.captcha) { variantScanBlocked = true; return; }
+            const reading = await _fetchScrapeVariant(variant.supplierVariantId, Math.min(perVariantMs, left));
+            if (reading && reading.captcha) { variantScanBlocked = true; return; }
             if (FETCH_GAP_MS > 0) await _sleep(FETCH_GAP_MS);
-            if (!enr) continue;
-            if (enr.price != null) {
-              v.price = enr.price;
-              v.priceVerified = true;
-              if (enr.currency) v.currency = enr.currency;
-              v.quantity = enr.quantity;
-              v._enriched = true;
-              v._viaIframe = true; // counted with the page-verified group
-            } else if (enr.unavailable) {
-              v.quantity = 0;
-              v._unavailable = true;
+            if (!reading) continue;
+            if (reading.price != null) {
+              variant.price = reading.price;
+              variant.priceVerified = true;
+              if (reading.currency) variant.currency = reading.currency;
+              variant.quantity = reading.quantity;
+              variant._enriched = true;
+              variant._viaIframe = true; // counted with the page-verified group
+            } else if (reading.unavailable) {
+              variant.quantity = 0;
+              variant._unavailable = true;
             }
           }
         };
@@ -1173,25 +1195,25 @@
       }
 
       try {
-        const pending = variantScanBlocked ? [] : variants.filter(v => !v._enriched && !v._unavailable && v.supplierVariantId);
+        const pending = variantScanBlocked ? [] : variants.filter(variant => !variant._enriched && !variant._unavailable && variant.supplierVariantId);
         const tierStart = scanStart;
         let cursor = 0;
         const worker = async () => {
           while (cursor < pending.length) {
-            const v = pending[cursor++];
+            const variant = pending[cursor++];
             const left = totalBudgetMs - (Date.now() - tierStart);
             if (left <= 0) return;
-            const enr = await _iframeScrapeVariant(v.supplierVariantId, Math.min(perVariantMs, left));
-            if (enr && enr.price != null) {
-              v.price = enr.price;
-              v.priceVerified = true;
-              if (enr.currency) v.currency = enr.currency;
-              v.quantity = enr.quantity;
-              v._enriched = true;
-              v._viaIframe = true;
-            } else if (enr && enr.unavailable) {
-              v.quantity = 0;
-              v._unavailable = true;
+            const reading = await _iframeScrapeVariant(variant.supplierVariantId, Math.min(perVariantMs, left));
+            if (reading && reading.price != null) {
+              variant.price = reading.price;
+              variant.priceVerified = true;
+              if (reading.currency) variant.currency = reading.currency;
+              variant.quantity = reading.quantity;
+              variant._enriched = true;
+              variant._viaIframe = true;
+            } else if (reading && reading.unavailable) {
+              variant.quantity = 0;
+              variant._unavailable = true;
             }
           }
         };
@@ -1204,21 +1226,21 @@
       // Variants no tier reached stay price:null / priceVerified:false — they
       // are reported, never priced from the parent.
       let nClick = 0, nIframe = 0, nSwatch = 0, nUnverified = 0;
-      variants.forEach(v => {
-        if (v._viaIframe) nIframe++;
-        else if (v._enriched) nClick++;
-        else if (v._priceFromDom) nSwatch++;
+      variants.forEach(variant => {
+        if (variant._viaIframe) nIframe++;
+        else if (variant._enriched) nClick++;
+        else if (variant._priceFromDom) nSwatch++;
         else nUnverified++;
-        if (!v._enriched && v._priceFromDom && !v._unavailable) v.quantity = 1;
-        if (!v.priceVerified) { v.price = null; v.quantity = 0; }
-        delete v._enriched;
-        delete v._priceFromDom;
-        delete v._viaIframe;
-        delete v._unavailable;
+        if (!variant._enriched && variant._priceFromDom && !variant._unavailable) variant.quantity = 1;
+        if (!variant.priceVerified) { variant.price = null; variant.quantity = 0; }
+        delete variant._enriched;
+        delete variant._priceFromDom;
+        delete variant._viaIframe;
+        delete variant._unavailable;
       });
       console.log(`[SS ScraperV2] variant pricing: ${variants.length} total — ${nClick} click/live-verified, ${nIframe} iframe-verified, ${nSwatch} swatch-priced, ${nUnverified} UNVERIFIED (excluded from listing)`);
 
-      if (!variants.some(v => v.priceVerified)) {
+      if (!variants.some(variant => variant.priceVerified)) {
         // Blocked by Amazon's bot check: say so (callers treat CAPTCHA as a
         // stop-everything condition) instead of a generic scan failure.
         if (variantScanBlocked) throw new Error(BOT_CHECK_MESSAGE);
@@ -1228,8 +1250,8 @@
       // minQty filter — error messages preserved verbatim from v1 (panel UX).
       // Unverified variants are kept (so the panel can report them) but never
       // count toward "is anything sellable".
-      const qualified = variants.filter(v => !v.priceVerified || (v.quantity || 0) >= minQty);
-      if (!qualified.some(v => v.priceVerified)) {
+      const qualified = variants.filter(variant => !variant.priceVerified || (variant.quantity || 0) >= minQty);
+      if (!qualified.some(variant => variant.priceVerified)) {
         if (variants.length > 0) {
           if (!allowLowQty) throw new Error('This product is low on quantity');
         } else {
@@ -1240,13 +1262,13 @@
       }
     }
 
-    const verified = variants.filter(v => v.priceVerified);
+    const verified = variants.filter(variant => variant.priceVerified);
     // The parent price is the variant the user is LOOKING AT (its buybox is
     // what they saw); only fall back to another verified variant when the
     // current one has no readable price.
     const curId = String(base.currentAsin || '').toUpperCase();
-    const current = verified.find(v => String(v.supplierVariantId || '').toUpperCase() === curId);
-    const selected = current || verified.find(v => v.quantity > 0) || verified[0] || variants[0];
+    const current = verified.find(variant => String(variant.supplierVariantId || '').toUpperCase() === curId);
+    const selected = current || verified.find(variant => variant.quantity > 0) || verified[0] || variants[0];
     if (base.brand && !specs.Brand) specs.Brand = base.brand;
 
     return {
@@ -1278,6 +1300,7 @@
     };
   }
 
+  /** Scrapes only the variant shown on the page, without clicking or fetching. */
   async function scrapeSingleProduct() {
     _captchaGuard();
 
@@ -1286,20 +1309,20 @@
     const specs = _collectSpecsDom();
 
     const twisterText = _findScript(texts, 'twister-js-init-dpx-data') || _findScript(texts, 'dimensionToAsinMap');
-    const tw = twisterText ? _parseTwisterFields(twisterText) : {};
-    const parentAsin = tw.parentAsin || base.currentAsin;
+    const twister = twisterText ? _parseTwisterFields(twisterText) : {};
+    const parentAsin = twister.parentAsin || base.currentAsin;
 
     // ATF block only — currently displayed variant's image set
     let images = [];
     try {
       const atf = _findScript(texts, 'ImageBlockATF');
       if (atf) {
-        const ci = _extractColorImages(atf);
-        const initial = ci.initial || ci[Object.keys(ci)[0]] || [];
+        const colorImages = _extractColorImages(atf);
+        const initial = colorImages.initial || colorImages[Object.keys(colorImages)[0]] || [];
         const seen = new Set();
         initial.forEach(img => {
-          const u = _stripSizeModifier(img.hiRes || img.large || img.thumb);
-          if (u && !seen.has(u)) { seen.add(u); images.push(u); }
+          const fullSizeUrl = _stripSizeModifier(img.hiRes || img.large || img.thumb);
+          if (fullSizeUrl && !seen.has(fullSizeUrl)) { seen.add(fullSizeUrl); images.push(fullSizeUrl); }
         });
       }
     } catch (_) {}
@@ -1308,8 +1331,8 @@
     // Attributes of the currently selected variant
     let attrs = {};
     try {
-      if (tw.asinToDimensionIndexMap && base.currentAsin && tw.asinToDimensionIndexMap[base.currentAsin]) {
-        attrs = _attrsForAsin(tw, base.currentAsin);
+      if (twister.asinToDimensionIndexMap && base.currentAsin && twister.asinToDimensionIndexMap[base.currentAsin]) {
+        attrs = _attrsForAsin(twister, base.currentAsin);
       }
     } catch (_) {}
     if (Object.keys(attrs).length === 0) {
@@ -1321,14 +1344,14 @@
       } catch (_) {}
     }
 
-    const bb = _getBuyboxFromDom();
-    const price    = bb ? bb.priceAmount : 0;
-    const currency = bb ? _resolveCurrency(bb.currencySymbol || '$') : 'USD';
+    const buybox = _getBuyboxFromDom();
+    const price    = buybox ? buybox.priceAmount : 0;
+    const currency = buybox ? _resolveCurrency(buybox.currencySymbol || '$') : 'USD';
     const quantity = _getQuantityFromDom() || 0;
 
     if (base.brand && !specs.Brand) specs.Brand = base.brand;
     const selectedVariant = {
-      attrs, price: bb ? price : null, priceVerified: !!bb, currency, quantity,
+      attrs, price: buybox ? price : null, priceVerified: !!buybox, currency, quantity,
       img: images[0] || null,
       imgProp: undefined,
       supplierVariantId: base.currentAsin,
@@ -1343,7 +1366,7 @@
       currency,
       quantity,
       shippingCost: base.shippingCost,
-      unverifiedVariantCount: bb ? 0 : 1,
+      unverifiedVariantCount: buybox ? 0 : 1,
       marketplace: 'amazon',
       url: window.location.href,
       images,
