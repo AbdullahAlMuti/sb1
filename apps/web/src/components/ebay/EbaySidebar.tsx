@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Calculator,
@@ -27,6 +28,7 @@ import { Button } from '@repo/ui/components/ui/button';
 import { useAuth } from '@repo/auth/hooks/useAuth';
 import { useSubscription } from '@repo/auth/hooks/useSubscription';
 import { cn } from '@repo/ui/lib/utils';
+import { prefetchListings } from '@/components/dashboard/listings/useListingsPage';
 import SellerSuitLogo from '@repo/ui/brand/SellerSuitLogo';
 import { Avatar, AvatarFallback, AvatarImage } from '@repo/ui/components/ui/avatar';
 import { Separator } from '@repo/ui/components/ui/separator';
@@ -65,6 +67,7 @@ interface EbaySidebarProps {
 export function EbaySidebar({ isMobile, onMobileClose, isCollapsed = false, onToggleCollapse }: EbaySidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { user, profile, signOut } = useAuth();
   const { subscribed } = useSubscription();
   const effectiveCollapsed = isMobile ? false : isCollapsed;
@@ -85,6 +88,8 @@ export function EbaySidebar({ isMobile, onMobileClose, isCollapsed = false, onTo
         key={item.key}
         to={item.path}
         onClick={onMobileClose}
+        // Pointing at the link is enough to have the page ready by the click.
+        onPointerEnter={item.path === '/dashboard/ebay/listings' && user ? () => prefetchListings(queryClient, user.id) : undefined}
         className={cn(
           'flex items-center gap-3 px-3 py-1.5 rounded-md group transition-all duration-300 relative overflow-hidden',
           active

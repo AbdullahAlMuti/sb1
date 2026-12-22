@@ -24,6 +24,7 @@ export function PeriodPicker(props: {
   months: { value: string; label: string }[];
   onPreset: (value: string) => void;
   onCustom: (range: { from: Date; to: Date }) => void;
+  align?: "start" | "end";
 }) {
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState(false);
@@ -62,7 +63,7 @@ export function PeriodPicker(props: {
           <ChevronDown className="h-3.5 w-3.5 text-foreground/50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-auto rounded-lg p-1.5">
+      <PopoverContent align={props.align ?? "start"} className="w-auto rounded-lg p-1.5">
         {custom ? (
           <div>
             <Calendar

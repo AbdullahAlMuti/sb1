@@ -29,7 +29,7 @@ export default function NewListing() {
               variant="ghost"
               size="sm"
               className="h-8 px-2"
-              onClick={() => navigate("/dashboard/listings")}
+              onClick={() => navigate("/dashboard/ebay/listings")}
             >
               <ArrowLeft className="h-4 w-4" />
               <span className="sr-only">Back to listings</span>
@@ -45,7 +45,7 @@ export default function NewListing() {
           variant="outline"
           size="sm"
           className="h-8"
-          onClick={() => navigate("/dashboard/listings", { state: { openManualCreate: true } })}
+          onClick={() => navigate("/dashboard/ebay/listings", { state: { openManualCreate: true } })}
         >
           Create inside app
         </Button>
