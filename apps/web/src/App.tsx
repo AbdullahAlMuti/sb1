@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { Toaster } from "@repo/ui/components/ui/toaster";
 import { Toaster as Sonner } from "@repo/ui/components/ui/sonner";
@@ -10,6 +10,9 @@ import { ThemeProvider } from "@repo/ui/theme/useTheme";
 import { AuthProvider, useAuth } from "@repo/auth/hooks/useAuth";
 import { ProtectedRoute } from "@repo/auth/ProtectedRoute";
 
+import { DashboardLoading } from "./components/dashboard/DashboardLoading";
+import { prefetchOverview } from "./components/dashboard/overview/useOverview";
+import { prefetchListings } from "@/components/dashboard/listings/useListingsPage";
 import Auth from "./pages/auth/Auth";
 import AuthCallback from "./pages/auth/AuthCallback";
 import Register from "./pages/auth/Register";
@@ -108,6 +111,23 @@ function RootRedirect() {
   return <Navigate to="/auth" replace />;
 }
 
+// Loads the signed-in seller's own overview or listings while ProtectedRoute is still checking
+// their plan. It shows nothing: what appears on screen stays behind that check.
+function PagePrefetch() {
+  const client = useQueryClient();
+  const userId = useAuth().user?.id;
+  const { pathname } = useLocation();
+  const isOverview = /^\/(dashboard(\/ebay(\/overview)?)?)?\/?$/.test(pathname);
+  useEffect(() => {
+    if (userId && isOverview) void prefetchOverview(client, userId);
+  }, [client, userId, isOverview]);
+  const isListings = /^\/dashboard(\/ebay)?\/listings\/?$/.test(pathname);
+  useEffect(() => {
+    if (userId && isListings) prefetchListings(client, userId);
+  }, [client, userId, isListings]);
+  return null;
+}
+
 // eBay-only scope (see AI_AGENT_SCOPE_EBAY_ONLY.md): while Shopify is disabled,
 // every Shopify route redirects to the eBay dashboard. The page components stay
 // imported and recoverable — re-enabling is a flag flip in marketplaceScope.
@@ -145,7 +165,7 @@ const EbayRoutes = () => (
   <Routes>
     <Route
       element={
-        <ProtectedRoute>
+        <ProtectedRoute fallback={<DashboardLoading />}>
           <EbayLayout />
         </ProtectedRoute>
       }
@@ -186,6 +206,7 @@ const App = () => (
           <Toaster />
           <Sonner />
           <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            <PagePrefetch />
             <ErrorBoundary>
               <Routes>
                 <Route path="/" element={<RootRedirect />} />

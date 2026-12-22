@@ -14,9 +14,10 @@ import type { EbayOrder } from "./types";
 const box = "rounded-[4px] border-foreground/30 data-[state=checked]:border-foreground data-[state=checked]:bg-foreground data-[state=checked]:text-background data-[state=indeterminate]:border-foreground data-[state=indeterminate]:bg-foreground data-[state=indeterminate]:text-background [&_svg]:h-3 [&_svg]:w-3";
 const menuItem = "gap-2 text-[13px] focus:bg-muted focus:text-foreground";
 
-function Status({ status }: { status: string | null }) {
+/** `plain` drops the grey background; a cancelled order still stands out. */
+export function Status({ status, plain }: { status: string | null; plain?: boolean }) {
   return (
-    <span title={status || undefined} className={cn("inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium", statusLabel(status) === "Cancelled" ? "bg-orange-200 text-orange-950 dark:bg-orange-900/60 dark:text-orange-100" : "bg-foreground/[0.06] text-foreground/80")}>
+    <span title={status || undefined} className={cn("inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium", statusLabel(status) === "Cancelled" ? "bg-orange-200 text-orange-950 dark:bg-orange-900/60 dark:text-orange-100" : cn("text-foreground/80", !plain && "bg-foreground/[0.06]"))}>
       <span className={cn("h-1.5 w-1.5 rounded-full", /paid$/i.test(statusLabel(status)) ? "bg-emerald-600 dark:bg-emerald-400" : statusLabel(status) === "Shipped" ? "bg-blue-600 dark:bg-blue-400" : "bg-current")} />
       {statusLabel(status)}
     </span>

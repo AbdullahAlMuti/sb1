@@ -17,12 +17,24 @@ interface ProtectedRouteProps {
   children: React.ReactNode;
   requireAdmin?: boolean;
   requireSuperAdmin?: boolean;
+  /** Shown while the account and plan are being checked. */
+  fallback?: React.ReactNode;
 }
+
+const spinner = (
+  <div className="min-h-screen bg-background flex items-center justify-center">
+    <div className="flex flex-col items-center gap-4">
+      <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <p className="text-muted-foreground">Loading...</p>
+    </div>
+  </div>
+);
 
 export function ProtectedRoute({ 
   children, 
   requireAdmin = false,
   requireSuperAdmin = false,
+  fallback = spinner,
 }: ProtectedRouteProps) {
   const { user, profile, isAdmin, isSuperAdmin, isLoading, isEmailVerified, resendVerificationEmail, signOut } = useAuth();
   const { access, isLoading: subscriptionLoading } = useSubscription();
@@ -30,14 +42,7 @@ export function ProtectedRoute({
   const [isResending, setIsResending] = useState(false);
 
   if (isLoading || (user && !profile)) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-muted-foreground">Loading...</p>
-        </div>
-      </div>
-    );
+    return <>{fallback}</>;
   }
 
   if (!user) {
@@ -153,14 +158,7 @@ export function ProtectedRoute({
   // wait for check-subscription-v2 and trust its verdict. Profile flags are only
   // a fallback when the server check errors to 'none'. Admins skip the wait.
   if (subscriptionLoading && !isAdmin) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-muted-foreground">Loading...</p>
-        </div>
-      </div>
-    );
+    return <>{fallback}</>;
   }
 
   const isDashboardRoute = location.pathname.startsWith('/dashboard');
