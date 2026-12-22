@@ -60,7 +60,7 @@ export default function UsersPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Users" description={counts ? `${num(counts.all)} accounts, ${num(counts.paid)} paying` : "\u00a0"} />
+      <PageHeader title="Customers" description={counts ? `${num(counts.all)} accounts, ${num(counts.paid)} paying` : "\u00a0"} />
       <section className={cardClass}>
         <TabBar tabs={TABS.map((t) => ({ ...t, count: counts?.[t.id] }))} value={tab} onChange={(view) => go({ view })}>
           <SearchBox value={input} onChange={setInput} placeholder="Search name or email" />
