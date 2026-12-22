@@ -2,6 +2,26 @@
 // 📦 AMAZON INJECTOR - OPTIMIZED
 // Content script for Amazon product pages
 // Uses centralized config and performance utilities
+//
+// Contents, in file order (search for the name in brackets):
+//   1. HTML cleaning, debounce, throttle, cache      [_ssSanitizeHtml]
+//   2. Scraping the whole product with variations    [scrapeCompleteProductData]
+//   3. Inserting the panel into the page             [injectUI]
+//   4. Product details: scraping and pop-up          [scrapeFullProductData]
+//   5. Finding full-size product images              [AmazonImageExtractor]
+//   6. Comparing the old and v2 image results        [runV2Comparison]
+//   7. Title, watermark and image gallery            [scrapeAndDisplayImages]
+//   8. Panel buttons and fields                      [addEventListenersToPanel]
+//   9. AI titles                                     [generateAiTitle]
+//  10. Downloading images                            [downloadAllImages]
+//  11. Price calculator                              [openCalculator]
+//  12. Export, Google Sheets and SKUs                [getProductDataForExport]
+//  13. Start-up                                      [initializeApp]
+//  14. Messages from the side panel and background   [SCRAPE_PRODUCT_DATA]
+//  15. Restart when the address changes              [startExtension]
+//
+// common/panel-extended.js calls some of these functions by name, so the
+// top-level names in this file must not change.
 // ═══════════════════════════════════════════════════════════
 
 // State management
@@ -318,11 +338,6 @@ const selectTitleRow = (row) => {
     }
 };
 
-// ═══════════════════════════════════════════════════════════
-// 🎯 TITLE DISPLAY - Titles are now shown ONLY in the panel's .titles-panel
-// The inline injection code has been removed to keep titles within the panel
-// ═══════════════════════════════════════════════════════════
-
 // **IMPROVED** Function to inject the main UI panel
 const injectUI = async ({ fromSidebar = false, sidebarImages = [] } = {}) => {
     if (uiInjected) return;
@@ -331,7 +346,6 @@ const injectUI = async ({ fromSidebar = false, sidebarImages = [] } = {}) => {
     // The "Action" (clicking list) will be blocked by background.js if not logged in,
     // which will then trigger the redirect to login page.
     const storage = await chrome.storage.local.get('saasToken');
-    // if (!storage.saasToken) { ... } // Removed
 
     // Prevent duplicate injection
     if (document.getElementById('snipe-root-wrapper')) return;
@@ -4141,9 +4155,6 @@ const downloadImagesAsZip = (images) => {
 };
 
 
-
-// This function contains the original core logic of the extension.
-// [Deleted old initializeApp]
 
 // Calculator Functions
 function openCalculator() {
