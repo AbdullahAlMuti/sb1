@@ -50,6 +50,8 @@ export function loadInto(win, relPath) {
     'document',
     'MutationObserver',
     'location',
+    'fetch',
+    'navigator',
   ];
   const sandboxVals = [
     win,
@@ -65,6 +67,9 @@ export function loadInto(win, relPath) {
     win.document,
     win.MutationObserver,
     win.location,
+    // Set win.fetch / win.navigator to stub the network or Web Locks.
+    win.fetch || globalThis.fetch,
+    win.navigator || globalThis.navigator,
   ];
   // eslint-disable-next-line no-new-func
   const fn = new Function(...sandboxKeys, src);

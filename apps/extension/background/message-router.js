@@ -331,8 +331,9 @@ function routeMessage(request, sender, sendResponse) {
 
         const data = await response.json();
 
-        if (data.session) {
-          await AuthHelper.setNewAuthSession(data.session);
+        const session = AuthHelper.sessionFromTokenResponse(data);
+        if (session) {
+          await AuthHelper.setNewAuthSession(session);
           await chrome.storage.local.remove(['tempConnectToken', 'tempClientSecret', 'tempPairingExpires']);
 
           const bootstrapRes = await AuthHelper.callEdgeFunction('extension-bootstrap');
