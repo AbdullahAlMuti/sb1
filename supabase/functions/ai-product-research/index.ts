@@ -2,7 +2,8 @@ import { resolveExtensionCors } from "../_shared/cors.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { resolveExtensionOrLegacyAuth, createServiceClient } from '../_shared/extension-session.ts';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '../_shared/rate-limit.ts';
-import { enforceActiveSubscription, getEntitlement } from '../_shared/plan-middleware.ts';
+import { hasFeature } from '../_shared/features.ts';
+import { enforceActiveSubscription } from '../_shared/plan-middleware.ts';
 
 
 serve(async (req) => {
@@ -28,18 +29,6 @@ serve(async (req) => {
     const blockResponse = await enforceActiveSubscription(supabase, userId);
     if (blockResponse) return blockResponse;
 
-    const entitlement = await getEntitlement(supabase, userId);
-    if (entitlement.isTrialing) {
-      return new Response(JSON.stringify({ 
-        success: false, 
-        error: "Product research is not available on trial plans. Please upgrade.", 
-        code: "PAYMENT_REQUIRED" 
-      }), {
-        status: 402,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
-
     const userLimit = await checkRateLimit(supabase, {
       bucket: 'ai-product-research:user',
       key: userId,
@@ -50,32 +39,8 @@ serve(async (req) => {
 
     console.log(`[ai-product-research] User authenticated: ${userId} (${authContext.authMode})`);
 
-    // Server-side feature flag check
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('plan_id')
-      .eq('id', userId)
-      .single();
-
-    if (profile?.plan_id) {
-      const { data: plan } = await supabase
-        .from('plans')
-        .select('feature_flags')
-        .eq('id', profile.plan_id)
-        .single();
-
-      const flags = (plan?.feature_flags ?? {}) as Record<string, unknown>;
-      const enabled = flags['ai_product_research'];
-      const hasAccess = typeof enabled === 'boolean' ? enabled : typeof enabled === 'number' ? enabled > 0 : Boolean(enabled);
-
-      if (!hasAccess) {
-        return new Response(JSON.stringify({ error: 'This feature requires an eligible plan.' }), {
-          status: 403,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
-      }
-    } else {
-      return new Response(JSON.stringify({ error: 'No active plan.' }), {
+    if (!(await hasFeature(supabase, userId, 'ai_product_research'))) {
+      return new Response(JSON.stringify({ error: 'This feature requires an eligible plan.' }), {
         status: 403,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });

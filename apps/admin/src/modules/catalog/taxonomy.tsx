@@ -105,12 +105,12 @@ export default function TaxonomyPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Suppliers & Categories"
-        description="The sourcing and grouping taxonomy behind product analytics and ranking."
+        title="Suppliers and categories"
+        description="Used to group and filter products"
         icon={Boxes}
       />
       <Tabs defaultValue="suppliers">
-        <TabsList className="rounded-xl">
+        <TabsList>
           <TabsTrigger value="suppliers">Suppliers</TabsTrigger>
           <TabsTrigger value="categories">Categories</TabsTrigger>
         </TabsList>

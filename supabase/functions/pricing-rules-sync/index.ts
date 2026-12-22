@@ -1,7 +1,7 @@
 import { resolveExtensionCors } from "../_shared/cors.ts";
 import { createServiceClient, resolveExtensionOrLegacyAuth } from "../_shared/extension-session.ts";
 import { enforceActiveSubscription } from "../_shared/plan-middleware.ts";
-import { defaultRuleForSupplier } from "../_shared/pricing-service.ts";
+import { defaultRuleForSupplier, readStartingPrices } from "../_shared/pricing-service.ts";
 import { SUPPLIER_DEFAULTS } from "../_shared/pricing-validation.ts";
 
 const RULE_COLUMNS =
@@ -71,10 +71,11 @@ Deno.serve(async (req) => {
     const existingKeys = new Set(((rowsData ?? []) as any[]).map((r) => r.supplier_key));
     const missingKeys = Object.keys(SUPPLIER_DEFAULTS).filter((k) => !existingKeys.has(k));
     if (missingKeys.length > 0) {
+      const start = await readStartingPrices(supabaseAdmin);
       const { error: seedErr } = await supabase
         .from('user_pricing_settings')
         .upsert(
-          missingKeys.map((k) => defaultRuleForSupplier(user.id, k)),
+          missingKeys.map((k) => defaultRuleForSupplier(user.id, k, start)),
           { onConflict: 'user_id,supplier_key', ignoreDuplicates: true },
         );
       if (seedErr) {

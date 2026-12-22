@@ -10,6 +10,7 @@ import { Button } from '@repo/ui/components/ui/button';
 import { Badge } from '@repo/ui/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@repo/ui/components/ui/tooltip';
 import { Tabs, TabsList, TabsTrigger } from '@repo/ui/components/ui/tabs';
+import { fetchCatalog } from '@/components/dashboard/profitable-products/catalog';
 import { toast } from 'sonner';
 
 interface MustSellItem {
@@ -120,24 +121,13 @@ export default function MustSellItems() {
   const { data: items, isLoading } = useQuery({
     queryKey: ['must-sell-items', searchQuery, selectedCountry],
     queryFn: async () => {
-      let query = (supabase.from('profitable_products' as any) as any)
-        .select('id, title, description, image_url, price, shipping_cost, profit, stock, sales_count, total_sold, sku, tags, discount, country, category, ebay_url')
-        .eq('is_active', true)
-        .eq('is_must_sell', true)
-        .order('position', { ascending: true })
-        .order('sales_count', { ascending: false });
-
-      if (searchQuery) {
-        query = query.ilike('title', `%${searchQuery}%`);
-      }
-
-      if (selectedCountry !== 'all') {
-        query = query.eq('country', selectedCountry);
-      }
-
-      const { data, error } = await query;
-      if (error) throw error;
-      return data as unknown as MustSellItem[];
+      const search = searchQuery.trim().toLowerCase();
+      const products = await fetchCatalog<MustSellItem>({ mustSell: true });
+      return products.filter(
+        (p) =>
+          p.title.toLowerCase().includes(search) &&
+          (selectedCountry === 'all' || p.country === selectedCountry),
+      );
     },
   });
 

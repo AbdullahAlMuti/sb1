@@ -506,7 +506,8 @@
 						if (response.status === 429) return {
 							data: null,
 							error: clipped || "Rate limit exceeded. Please try again in a moment.",
-							status: response.status
+							status: response.status,
+							retryAfter: Number(response.headers.get("Retry-After")) || null
 						};
 						if (response.status === 402) return {
 							data: null,
@@ -2244,6 +2245,15 @@
 		"use strict";
 		const CACHE_KEY = "pricingRulesCache";
 		const CACHE_TTL_MS = 300 * 1e3;
+		const STATUS_KEY = "pricingRulesSyncStatus";
+		async function _recordStatus(status) {
+			try {
+				await chrome.storage.local.set({ [STATUS_KEY]: {
+					...status,
+					at: Date.now()
+				} });
+			} catch (_) {}
+		}
 		/**
 		* Sync pricing rules from the backend.
 		*
@@ -2255,10 +2265,22 @@
 				const cache = (await chrome.storage.local.get(CACHE_KEY))[CACHE_KEY] || null;
 				if (!forceRefresh && cache && typeof cache.fetchedAt === "number" && Date.now() - cache.fetchedAt < CACHE_TTL_MS) return cache;
 				const { token, isValid } = await AuthHelper.getAuthToken();
-				if (!token || !isValid) return cache;
+				if (!token || !isValid) {
+					await _recordStatus({
+						ok: false,
+						reason: "not_logged_in"
+					});
+					return cache;
+				}
 				const urls = getUrls();
 				const apiKeys = getApiKeys();
-				if (!urls || !apiKeys) return cache;
+				if (!urls || !apiKeys) {
+					await _recordStatus({
+						ok: false,
+						reason: "config_missing"
+					});
+					return cache;
+				}
 				const headers = {
 					"Authorization": `Bearer ${token}`,
 					"apikey": apiKeys.SUPABASE_ANON || "",
@@ -2273,6 +2295,11 @@
 					});
 				} catch (networkErr) {
 					console.warn("[SSPricingRuleSync] network error:", networkErr?.message || networkErr);
+					await _recordStatus({
+						ok: false,
+						reason: "network",
+						message: String(networkErr?.message || networkErr).slice(0, 200)
+					});
 					return cache;
 				}
 				if (response.status === 304) {
@@ -2285,6 +2312,22 @@
 				}
 				if (!response.ok) {
 					console.warn("[SSPricingRuleSync] server error:", response.status);
+					let serverMessage = "";
+					try {
+						const text = await response.text();
+						try {
+							const j = JSON.parse(text);
+							serverMessage = j.error || j.message || text;
+						} catch (_) {
+							serverMessage = text;
+						}
+					} catch (_) {}
+					await _recordStatus({
+						ok: false,
+						reason: "http",
+						status: response.status,
+						message: String(serverMessage || "").slice(0, 200)
+					});
 					return cache;
 				}
 				const data = await response.json();
@@ -2295,6 +2338,10 @@
 					fetchedAt: Date.now()
 				};
 				await chrome.storage.local.set({ [CACHE_KEY]: newCache });
+				await _recordStatus({
+					ok: true,
+					supplierKeys: Array.isArray(data && data.suppliers) ? data.suppliers.map((s) => s.supplierKey) : []
+				});
 				return newCache;
 			} catch (err) {
 				console.warn("[SSPricingRuleSync] sync error:", err?.message || err);
@@ -2513,6 +2560,8 @@
 	if (typeof window !== "undefined") window.prepareImageForEbayUpload = prepareImageForEbayUpload;
 	//#endregion
 	//#region common/ebay-listing-api.js
+	var EBAY_MIN_PRICE = .99;
+	var EBAY_MAX_IMAGES = 24;
 	function _cleanFloat(val) {
 		if (val === null || val === void 0) return 0;
 		if (typeof val === "number") return val;
@@ -2699,29 +2748,55 @@
 				return body;
 			}, 3, 1e3);
 		}
+		const IDENTIFIER_ASPECTS = new Set([
+			"upc",
+			"ean",
+			"isbn",
+			"mpn",
+			"gtin",
+			"manufacturerpartnumber"
+		]);
+		function _isRequiredAttr(attr) {
+			return attr.required === true || attr.isRequired === true || attr.usage === "REQUIRED" || attr.usageConstraint === "REQUIRED" || attr.minValues && attr.minValues > 0 || Array.isArray(attr.groups) && attr.groups.includes("REQUIRED");
+		}
+		function resolveAttributes(prodSpecs, attributeList) {
+			const list = Array.isArray(attributeList) ? attributeList : [];
+			const specs = prodSpecs && typeof prodSpecs === "object" ? prodSpecs : {};
+			const attributes = {};
+			const unresolved = [];
+			const assumed = [];
+			const aspectNames = list.map((a) => a.attributeName);
+			for (const specKey in specs) {
+				const raw = specs[specKey];
+				if (raw === null || raw === void 0 || String(raw).trim() === "") continue;
+				const matchedName = matchAspectName(specKey, aspectNames);
+				const attr = list.find((a) => a.attributeName === matchedName);
+				if (attr && attr.multiSelectEnabled) attributes[matchedName] = String(raw).split(",").map((s) => s.trim()).filter(Boolean);
+				else attributes[matchedName] = [raw];
+			}
+			list.filter(_isRequiredAttr).forEach((attr) => {
+				const name = attr.attributeName;
+				if (attr.value && attr.value.length > 0 || attr.values && attr.values.length > 0 || attr.currentValues && attr.currentValues.length > 0 || attributes[name]) return;
+				const key = String(name || "").toLowerCase().replace(/[\s_-]/g, "");
+				if (IDENTIFIER_ASPECTS.has(key)) {
+					attributes[name] = ["Does not apply"];
+					assumed.push(name);
+				} else if (key === "brand" && (attr.customValuesAllowed || !attr.options?.length)) {
+					attributes[name] = ["Unbranded"];
+					assumed.push(name);
+				} else unresolved.push(name);
+			});
+			return {
+				attributes,
+				unresolved,
+				assumed
+			};
+		}
 		async function updateListing(draftId, csrfToken, epsData, listingModel, product) {
 			window._ssLastSkuConfirmation = null;
 			const attributeList = listingModel?.ATTRIBUTES?.attributeList || [];
-			const attributes = {};
-			const aspectNames = attributeList.map((a) => a.attributeName);
-			for (const specKey in product.prod_specs || {}) {
-				const matchedName = matchAspectName(specKey, aspectNames);
-				const attr = attributeList.find((a) => a.attributeName === matchedName);
-				if (attr) if (attr.multiSelectEnabled) attributes[matchedName] = String(product.prod_specs[specKey]).split(",").map((s) => s.trim());
-				else attributes[matchedName] = [product.prod_specs[specKey]];
-				else attributes[matchedName] = [product.prod_specs[specKey]];
-			}
-			attributeList.filter((attr) => {
-				const isRequired = attr.required === true || attr.isRequired === true || attr.usage === "REQUIRED" || attr.usageConstraint === "REQUIRED" || attr.minValues && attr.minValues > 0 || attr.groups && (attr.groups.includes("REQUIRED") || attr.groups[0] === "REQUIRED");
-				const hasValue = attr.value && attr.value.length > 0 || attr.values && attr.values.length > 0 || attr.currentValues && attr.currentValues.length > 0;
-				return isRequired && !hasValue;
-			}).forEach((attr) => {
-				const name = attr.attributeName;
-				if (attributes[name]) return;
-				if (name.toLowerCase() === "brand" && (attr.customValuesAllowed || !attr.options?.length)) attributes[name] = ["Unbranded"];
-				else if (attr.options && attr.options.length > 0) attributes[name] = [attr.options[0].value];
-				else attributes[name] = ["Does not apply"];
-			});
+			const { attributes, unresolved, assumed } = resolveAttributes(product.prod_specs, attributeList);
+			if (unresolved.length) console.warn("[SS Uploader] Required item specifics left for review:", unresolved.join(", "));
 			let uploadedImages = [];
 			if (window.EbayPhotoUploader && epsData) {
 				const imageUrls = product.prod_images || [];
@@ -2750,16 +2825,26 @@
 				const workers = Array(Math.min(concurrencyLimit, imageUrls.length)).fill(null).map(() => worker());
 				await Promise.all(workers);
 				uploadedImages = results.filter(Boolean);
+				product.__review = {
+					...product.__review || {},
+					imagesAttempted: imageUrls.length,
+					imagesUploaded: uploadedImages.length
+				};
 				console.log(`[SS EPS] ${uploadedImages.length}/${imageUrls.length} images uploaded`);
 				if (uploadedImages.length === 0 && imageUrls.length > 0) throw new Error(`All ${imageUrls.length} product image uploads to eBay failed — listing aborted. Check your connection and retry; if it persists, the image host may be blocking downloads.`);
 			}
+			product.__review = {
+				...product.__review || {},
+				unresolvedSpecifics: unresolved,
+				assumedSpecifics: assumed
+			};
 			const descEditorMode = listingModel?.meta?.descriptionEditorMode === "RICH_TEXT_EDITOR" ? "RTE_EDITOR" : listingModel?.meta?.descriptionEditorMode || "RTE_EDITOR";
 			const payload = {
 				format: "FixedPrice",
 				pictures: uploadedImages,
 				attributes,
 				itemLocationCountry: product.meta?.country || "US",
-				itemLocationCityState: "Multiple locations",
+				itemLocationCityState: "United States",
 				description: product.prod_desc || "",
 				meta: { descriptionEditorMode: descEditorMode },
 				condition: 1e3,
@@ -2771,8 +2856,8 @@
 				if (!isNaN(pct) && pct > 0) payload.adRate = pct;
 			}
 			if ((product.prod_variations || []).length <= 1) {
-				let price = product.prod_variations?.[0]?.price || .99;
-				if (price < 1) price = .99;
+				const price = _cleanFloat(product.prod_variations?.[0]?.price);
+				if (!(price >= EBAY_MIN_PRICE)) throw new Error("Listing price is missing or below eBay's minimum — calculate the price before uploading.");
 				payload.price = Number(price).toFixed(2);
 				payload.quantity = product.prod_qty || 1;
 			}
@@ -2915,7 +3000,7 @@
 			const aspectKeysArr = Array.from(allAspectKeys);
 			for (let idx = 0; idx < processedVariations.length; idx++) {
 				const variation = { ...processedVariations[idx] };
-				if (!variation.price || variation.price < 1) variation.price = .99;
+				if (!(_cleanFloat(variation.price) >= EBAY_MIN_PRICE)) throw new Error(`Variation ${idx + 1} has no valid price — it was not uploaded with a guessed one.`);
 				const attrs = variation.attrs;
 				for (const key of aspectKeysArr) if (!attrs[key]) attrs[key] = { productName: "N/A" };
 				else if (attrs[key] && typeof attrs[key].productName === "string") attrs[key].productName = attrs[key].productName.trim();
@@ -3010,7 +3095,7 @@
 				if (seenCombosCheck.has(comboKey)) throw new Error(`Assertion failed: Duplicate attribute combination detected: ${comboKey}`);
 				seenCombosCheck.add(comboKey);
 				const price = parseFloat(item.listingVariation.price);
-				if (isNaN(price) || price < .99) throw new Error(`Assertion failed: Variation SKU ${sku} has an invalid price: ${item.listingVariation.price}`);
+				if (isNaN(price) || price < EBAY_MIN_PRICE) throw new Error(`Assertion failed: Variation SKU ${sku} has an invalid price: ${item.listingVariation.price}`);
 			}
 			if (imgPropPictureMap && Object.keys(imgPropPictureMap).length > 0) {
 				const pivotKeys = Object.keys(imgPropPictureMap);
@@ -3061,7 +3146,7 @@
 			}
 			if (!descHtml.trim()) descHtml = "<p>Quality product.</p>";
 			const rawBasePrice = _cleanFloat(product.price);
-			const basePrice = rawBasePrice > 0 ? rawBasePrice : .99;
+			const basePrice = rawBasePrice > 0 ? rawBasePrice : 0;
 			const hasRealVariants = product.hasVariants && Array.isArray(product.variants) && product.variants.length > 1;
 			let prod_variations;
 			if (hasRealVariants) {
@@ -3073,6 +3158,7 @@
 					const hasSpecs = v.specs && Object.keys(v.specs).length > 0;
 					if (!hasAttrs && !hasSpecs) return;
 					if (v.inStock === false) return;
+					if (v.priceVerified === false) return;
 					let combo = "";
 					if (window.SSVariationNormalizer) {
 						const optVals = window.SSVariationNormalizer.optionValuesFromVariant(v);
@@ -3093,7 +3179,8 @@
 					}
 					validVariants.push(v);
 				});
-				const sourceVariants = validVariants.length > 0 ? validVariants : product.variants;
+				if (validVariants.length === 0) throw new Error("No sellable variations: every variation is out of stock, deleted, or has no verified price.");
+				const sourceVariants = validVariants;
 				const firstV = sourceVariants[0];
 				const firstAttrs = firstV.attrs || {};
 				const attrKeys = Object.keys(firstAttrs);
@@ -3108,10 +3195,10 @@
 					}
 					const varSku = v.sku || (window.SSSkuEngine ? window.SSSkuEngine.buildReadable(skuRoot, attrs, window.SSSkuEngine.prefixFor(product.supplier)) : skuRoot + (Object.values(attrs).map((a) => a?.productName || "").join("-") || ""));
 					const ebayFinalPrice = _cleanFloat(v.ebayFinalPrice) || _cleanFloat(v.ebayPrice) || _cleanFloat(v.finalPrice);
-					const rawVariantPrice = _cleanFloat(v.price);
+					_cleanFloat(v.price);
 					return {
-						price: ebayFinalPrice > 0 ? ebayFinalPrice : rawVariantPrice > 0 ? rawVariantPrice : basePrice,
-						raw_supplier_price: _cleanFloat(v.supplierPrice) || _cleanFloat(v.price) || basePrice,
+						price: ebayFinalPrice > 0 ? ebayFinalPrice : 0,
+						raw_supplier_price: _cleanFloat(v.supplierPrice) || _cleanFloat(v.raw_supplier_price) || _cleanFloat(v.price) || (v.priceVerified === void 0 ? basePrice : 0),
 						price_source: v.price_source || product.price_source || null,
 						sku: varSku,
 						attrs,
@@ -3123,7 +3210,7 @@
 				});
 			} else {
 				const ebayFinalPrice = _cleanFloat(product.ebayFinalPrice) || _cleanFloat(product.finalPrice);
-				const finalPrice = ebayFinalPrice > 0 ? ebayFinalPrice : basePrice;
+				const finalPrice = ebayFinalPrice > 0 ? ebayFinalPrice : 0;
 				const supplierPrice = _cleanFloat(product.supplierPrice) || _cleanFloat(product.raw_supplier_price) || _cleanFloat(product.price) || basePrice;
 				const sku = product.ebaySku || (window.SSSkuEngine ? window.SSSkuEngine.buildReadable(skuRoot, {}, window.SSSkuEngine.prefixFor(product.supplier)) : skuRoot);
 				prod_variations = [{
@@ -3136,13 +3223,15 @@
 			}
 			return {
 				prod_title: _enforceEbayTitle(product.title || sourceId || "Product"),
-				prod_images: Array.isArray(product.images) ? product.images.slice(0, 12) : [],
+				prod_images: Array.isArray(product.images) ? product.images.slice(0, EBAY_MAX_IMAGES) : [],
 				prod_specs: product.specs || product.specifications || {},
 				prod_desc: descHtml,
 				prod_id: sourceId,
 				prod_qty: 1,
 				prod_variations,
 				supplier: product.supplier || product.marketplace || "amazon",
+				shipping_cost: Math.max(0, _cleanFloat(product.shippingCost)),
+				currency: product.currency || "USD",
 				meta: {
 					country: "US",
 					promoteListing: !!product.promoteListing,
@@ -3164,50 +3253,56 @@
 				return true;
 			}
 		}
+		function _askBackground(message, fallback) {
+			return new Promise((resolve) => {
+				try {
+					chrome.runtime.sendMessage(message, (resp) => {
+						if (chrome.runtime.lastError) {
+							resolve({
+								...fallback,
+								checked: false,
+								error: chrome.runtime.lastError.message
+							});
+							return;
+						}
+						resolve(resp || {
+							...fallback,
+							checked: false,
+							error: "No response from extension background"
+						});
+					});
+				} catch (err) {
+					resolve({
+						...fallback,
+						checked: false,
+						error: err && err.message ? err.message : String(err)
+					});
+				}
+			});
+		}
 		async function checkVero(title) {
 			if (!title) return {
+				checked: true,
 				flagged: false,
 				matches: []
 			};
-			try {
-				const base = typeof ExtensionConfig !== "undefined" ? ExtensionConfig.getSupabaseFunctionUrl("check-vero") : "https://ojxzssooylmydystjvdo.supabase.co/functions/v1/check-vero";
-				const apikey = typeof ExtensionConfig !== "undefined" ? ExtensionConfig.API_KEYS.SUPABASE_ANON : "";
-				const resp = await fetch(base, {
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						"apikey": apikey
-					},
-					body: JSON.stringify({ title })
-				});
-				if (!resp.ok) return {
-					flagged: false,
-					matches: []
-				};
-				return await resp.json();
-			} catch (err) {
-				console.warn("[SS VeRO] check failed (allowing):", err.message);
-				return {
-					flagged: false,
-					matches: []
-				};
-			}
+			return _askBackground({
+				action: "CHECK_VERO",
+				title
+			}, {
+				flagged: false,
+				matches: []
+			});
 		}
 		async function checkDuplicate(asin) {
-			if (!asin) return { duplicate: false };
-			return new Promise((resolve) => {
-				chrome.runtime.sendMessage({
-					action: "CHECK_DUPLICATE",
-					asin
-				}, (resp) => {
-					if (chrome.runtime.lastError) {
-						console.warn("[SS Dup] check failed (allowing):", chrome.runtime.lastError.message);
-						resolve({ duplicate: false });
-						return;
-					}
-					resolve(resp || { duplicate: false });
-				});
-			});
+			if (!asin) return {
+				checked: true,
+				duplicate: false
+			};
+			return _askBackground({
+				action: "CHECK_DUPLICATE",
+				asin
+			}, { duplicate: false });
 		}
 		function _aiGenerate(kind, productData) {
 			return new Promise((resolve) => {
@@ -3275,13 +3370,13 @@
       <h3 style="color: #1e3a8a; font-size: 14px; margin: 0 0 8px 0; font-weight: 600; display: flex; items-center: center; gap: 6px;">
         <span>📦</span> Shipping & Handling
       </h3>
-      <p style="color: #64748b; font-size: 13px; margin: 0; line-height: 1.5;">Fast and free shipping on all orders. We package professionally and ship within 1 business day.</p>
+      <p style="color: #64748b; font-size: 13px; margin: 0; line-height: 1.5;">Shipping cost, handling time and the delivery estimate are shown in the Shipping section of this listing.</p>
     </div>
     <div style="background-color: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #f1f5f9;">
       <h3 style="color: #1e3a8a; font-size: 14px; margin: 0 0 8px 0; font-weight: 600; display: flex; items-center: center; gap: 6px;">
-        <span>🔄</span> 30-Day Returns Policy
+        <span>🔄</span> Returns
       </h3>
-      <p style="color: #64748b; font-size: 13px; margin: 0; line-height: 1.5;">Shop with confidence. If you're not completely satisfied, return the item within 30 days for a full refund.</p>
+      <p style="color: #64748b; font-size: 13px; margin: 0; line-height: 1.5;">Our return policy for this item is shown in the Returns section of this listing.</p>
     </div>
   </footer>
 </div>`
@@ -3356,14 +3451,18 @@
 			aiGenerateTitle,
 			aiGenerateDescription,
 			compileTemplate,
-			getSelectedListingTemplate
+			getSelectedListingTemplate,
+			resolveAttributes
 		};
 	})();
 	function _buildSummary(adapted) {
 		const prices = adapted.prod_variations.map((v) => _cleanFloat(v.price)).filter((n) => !isNaN(n) && n > 0);
 		const lo = prices.length ? Math.min(...prices) : null;
 		const hi = prices.length ? Math.max(...prices) : null;
+		const review = adapted.__review || {};
 		return {
+			unresolvedSpecifics: review.unresolvedSpecifics || [],
+			imagesFailed: Math.max(0, (review.imagesAttempted || 0) - (review.imagesUploaded || 0)),
 			photos: Array.isArray(adapted.prod_images) ? adapted.prod_images.length : 0,
 			variations: adapted.prod_variations.length,
 			priceLow: lo,
@@ -3385,6 +3484,8 @@
 					supplier_id: product.sourceId || product.asin || product.parentAsin || null,
 					supplier_url: product.url || null,
 					supplier_price: _cleanFloat(product.price) || null,
+					supplier_shipping_cost: adapted.shipping_cost || 0,
+					supplier_currency: /^[A-Za-z]{3}$/.test(String(product.currency || "")) ? String(product.currency).toUpperCase() : "USD",
 					amazon_price: _cleanFloat(product.price) || null,
 					amazon_url: product.url || null,
 					amazon_asin: product.parentAsin || product.asin || null,
@@ -3401,7 +3502,7 @@
 						final_price: v.price || 0,
 						raw_supplier_price: v.raw_supplier_price || 0,
 						price_source: v.price_source || null,
-						currency: product.currency || "USD",
+						currency: /^[A-Za-z]{3}$/.test(String(product.currency || "")) ? String(product.currency).toUpperCase() : "USD",
 						stock_quantity: 1,
 						variant_asin: v.variant_asin || v.supplierVariantId || null,
 						parent_asin: product.parentAsin || product.asin || null,
@@ -3413,7 +3514,13 @@
 						imageUrl: mainImage,
 						allImages: adapted.prod_images,
 						source: "extension",
-						draftId
+						draftId,
+						listing_review: {
+							unresolved_specifics: adapted.__review && adapted.__review.unresolvedSpecifics || [],
+							images_attempted: (adapted.__review && adapted.__review.imagesAttempted) ?? null,
+							images_uploaded: (adapted.__review && adapted.__review.imagesUploaded) ?? null,
+							unverified_variants: Number(product.unverifiedVariantCount) || 0
+						}
 					} } : {},
 					...window._ssLastSkuConfirmation ? { ebay_data: { sku_confirmation: window._ssLastSkuConfirmation } } : {}
 				};
@@ -3431,7 +3538,7 @@
 					}
 					if (resp && resp.success === false) {
 						console.error("[SS Sync] Dashboard sync FAILED:", resp.status || "", resp.error || "unknown error");
-						const syncErrMsg = "Listed on eBay, but saving to your dashboard failed: " + (resp.error || "unknown error");
+						const syncErrMsg = resp.queued ? "Saved on eBay. Your dashboard could not be updated yet (" + (resp.error || "temporary error") + ") — SellerSuit will retry automatically." : "Saved on eBay, but saving to your dashboard failed: " + (resp.error || "unknown error");
 						if (window.UIHelper?.showToast) window.UIHelper.showToast(syncErrMsg, "error");
 						else try {
 							const div = document.createElement("div");
@@ -3477,6 +3584,7 @@
 			if (!ebayFinalPrice || isNaN(ebayFinalPrice) || ebayFinalPrice <= 0) throw new Error("eBay Final Price is missing. Please calculate the final price before uploading.");
 			const isManual = product.price_source === "manual";
 			if (ebayFinalPrice === supplierPrice && !isManual) throw new Error("eBay Final Price is equal to the original Supplier Price. Please calculate your markup profit rules before listing.");
+			if (supplierPrice > 0 && ebayFinalPrice < supplierPrice && !isManual) throw new Error(`eBay Final Price ($${ebayFinalPrice}) is below the Supplier Price ($${supplierPrice}). Recalculate the price or set it manually before listing.`);
 		} else {
 			const activeVariants = [];
 			(product.variants || []).forEach((v) => {
@@ -3485,6 +3593,7 @@
 				const hasSpecs = v.specs && Object.keys(v.specs).length > 0;
 				if (!hasAttrs && !hasSpecs) return;
 				if (v.inStock === false) return;
+				if (v.priceVerified === false) return;
 				activeVariants.push(v);
 			});
 			if (activeVariants.length === 0) throw new Error("No active variations found to upload.");
@@ -3494,38 +3603,28 @@
 				if (!ebayFinalPrice || isNaN(ebayFinalPrice) || ebayFinalPrice <= 0) throw new Error(`eBay Final Price is missing for variation ${idx + 1}. Please calculate the final price before uploading.`);
 				const isManual = v.price_source === "manual" || product.price_source === "manual";
 				if (ebayFinalPrice === supplierPrice && !isManual) throw new Error(`eBay Final Price is equal to the original Supplier Price for variation ${idx + 1} unless intentionally set.`);
+				if (supplierPrice > 0 && ebayFinalPrice < supplierPrice && !isManual) throw new Error(`eBay Final Price ($${ebayFinalPrice}) is below the Supplier Price for variation ${idx + 1} ($${supplierPrice}). Recalculate the price or set it manually.`);
 			});
 		}
 	}
-	window.SellerSuitUploader = { async run(product) {
+	async function _runSafetyChecks(product) {
 		const api = window.EbayListingApiHelper;
-		console.log("[SS Uploader] Starting programmatic upload for:", product.title?.substring(0, 60));
-		validateProductPricing(product);
-		if (product.mockUpload || product.asin === "B08KT2Z93D") {
-			console.log("[SS Uploader] MOCK UPLOAD MODE ACTIVE.");
-			const adapted = api.adaptProduct(product);
-			const draftId = "mock-draft-" + crypto.randomUUID();
-			const syncResp = await _syncListingToDashboard(adapted, product, draftId);
-			console.log("[SS Uploader] Mock sync response:", syncResp);
-			if (product.bulkMode || product.bulkSessionId) return {
-				ssBulk: true,
-				success: true,
-				draftId,
-				listingId: syncResp && syncResp.listingId || null,
-				variationCount: adapted.prod_variations.length,
-				syncOk: !(syncResp && syncResp.success === false)
-			};
-			if (typeof window !== "undefined" && typeof ExtensionConfig !== "undefined" && ExtensionConfig.URLS?.WEB_APP_DASHBOARD) window.location.href = `${ExtensionConfig.URLS.WEB_APP_DASHBOARD}/ebay/listings`;
-			return {
-				success: true,
-				draftId
-			};
+		const condition = String(product.condition || "New");
+		if (!/^new$/i.test(condition)) {
+			const err = /* @__PURE__ */ new Error(`This supplier item is ${condition}, but SellerSuit can only list items as New. It was not uploaded.`);
+			err.isConditionBlock = true;
+			throw err;
 		}
-		console.log("[SS Uploader] Checking eBay login...");
-		if (!await api.checkEbayAuth()) throw new Error("You are not logged into eBay. Open eBay.com, sign in, then retry listing.");
 		if (!product.forceVeroOverride) {
 			console.log("[SS Uploader] Running VeRO brand check...");
 			const vero = await api.checkVero(product.title || "");
+			if (vero.checked === false) {
+				const err = /* @__PURE__ */ new Error(`Brand safety (VeRO) check could not run (${vero.error || "unknown error"}). The listing was NOT uploaded. Retry, or enable "List anyway" to skip the check.`);
+				err.isVeroBlock = true;
+				err.isCheckUnavailable = true;
+				err.veroMatches = [];
+				throw err;
+			}
 			if (vero.flagged && vero.matches?.length) {
 				const brands = vero.matches.map((m) => m.brand).join(", ");
 				const err = /* @__PURE__ */ new Error(`VeRO risk: this product matches protected brand(s): ${brands}. Listing it may get your eBay account suspended. Remove the brand from the title, or enable "List anyway" to override.`);
@@ -3534,10 +3633,17 @@
 				throw err;
 			}
 		}
-		const dupAsin = product.parentAsin || product.asin || "";
+		const dupAsin = product.parentAsin || product.asin || product.sourceId || "";
 		if (dupAsin && !product.forceDuplicateOverride) {
 			console.log("[SS Uploader] Checking for duplicate listing...");
 			const dup = await api.checkDuplicate(dupAsin);
+			if (dup.checked === false) {
+				const err = /* @__PURE__ */ new Error(`Duplicate check could not run (${dup.error || "unknown error"}). The listing was NOT uploaded. Retry, or choose "List again" to skip the check.`);
+				err.isDuplicateBlock = true;
+				err.isCheckUnavailable = true;
+				err.duplicateListing = null;
+				throw err;
+			}
 			if (dup.duplicate) {
 				const when = dup.listing?.created_at ? new Date(dup.listing.created_at).toLocaleDateString() : "previously";
 				const err = /* @__PURE__ */ new Error(`Duplicate: you already listed this product (ASIN ${dupAsin}) ${when}. List again to create a second listing, or cancel.`);
@@ -3546,78 +3652,21 @@
 				throw err;
 			}
 		}
-		if (product.useAiTitle) {
-			console.log("[SS Uploader] Generating AI title...");
-			try {
-				const aiTitle = await api.aiGenerateTitle(product);
-				if (aiTitle) product = {
-					...product,
-					title: aiTitle
-				};
-			} catch (e) {
-				console.warn("[SS AI] title gen failed:", e.message);
-			}
-		}
-		if (product.useAiDescription) {
-			console.log("[SS Uploader] Generating AI description...");
-			try {
-				const aiDesc = await api.aiGenerateDescription(product);
-				if (aiDesc) product = {
-					...product,
-					description: aiDesc,
-					bulletPoints: []
-				};
-			} catch (e) {
-				console.warn("[SS AI] description gen failed:", e.message);
-			}
-		} else if (!(product.description && (product.description.trim().startsWith("<") || product.description.includes("</")))) try {
-			const activeTemplate = await api.getSelectedListingTemplate();
-			if (activeTemplate) {
-				console.log("[SS Uploader] Applying active template to raw description");
-				product.description = api.compileTemplate(activeTemplate, product, product.description || "");
-				product.bulletPoints = [];
-			}
-		} catch (e) {
-			console.warn("[SS Uploader] Failed to apply template to raw description:", e);
-		}
-		const adapted = api.adaptProduct(product);
-		console.log("[SS Uploader] Fetching category recommendations...");
-		const categories = (await api.getCategoryRecommendations(adapted.prod_title)).searchCategories;
-		if (!categories?.length) throw new Error("No eBay categories found — make sure you are logged into eBay.com and try again.");
-		let categoryId;
-		for (const cat of categories) if (cat.leaf) {
-			categoryId = cat.value;
-			break;
-		}
-		if (!categoryId) categoryId = categories[0].value;
-		console.log("[SS Uploader] Category ID:", categoryId);
-		console.log("[SS Uploader] Creating listing draft...");
-		const [listingData, appData, parsedCsrf] = await api.createListing(adapted.prod_title, categoryId);
-		const { draftId, draftCsrfValue, epsData, listingModel, aspectNames } = api.extractListingDraft(listingData, appData, parsedCsrf);
-		console.log("[SS Uploader] Draft ID:", draftId, "— uploading images + fields...");
-		const _v0 = adapted.prod_variations && adapted.prod_variations[0] || {};
-		console.log("[SS Uploader] FINAL PAYLOAD →", {
-			title: adapted.prod_title,
-			titleLen: (adapted.prod_title || "").length,
-			descriptionLen: (adapted.prod_desc || "").length,
-			descriptionHead: (adapted.prod_desc || "").slice(0, 80),
-			price: _v0.price,
-			rawSupplierPrice: _v0.raw_supplier_price,
-			sku: _v0.sku,
-			skuEncoded: window.SSSkuEngine ? window.SSSkuEngine.encodeForEbay(_v0.sku || "") : _v0.sku,
-			variations: adapted.prod_variations.length
-		});
-		await api.updateListing(draftId, draftCsrfValue, epsData, listingModel, adapted);
-		console.log("[SS Uploader] Listing saved.");
-		const isSingleVariation = adapted.prod_variations.length <= 1;
-		const suffix = window.location.host.split("ebay").pop()?.replace(".", "") || "com";
-		const ssSummary = _buildSummary(adapted);
-		if (isSingleVariation) {
-			const uploadSessionId = crypto.randomUUID();
-			const syncResp = await _syncListingToDashboard(adapted, product, draftId);
-			if (product.bulkMode) {
-				console.log("[SS Uploader] Single variation (bulk) — done, returning result.");
-				return {
+	}
+	window.SellerSuitUploader = {
+		_runSafetyChecks,
+		_validateProductPricing: validateProductPricing,
+		async run(product) {
+			const api = window.EbayListingApiHelper;
+			console.log("[SS Uploader] Starting programmatic upload for:", product.title?.substring(0, 60));
+			validateProductPricing(product);
+			if (product.mockUpload === true) {
+				console.log("[SS Uploader] MOCK UPLOAD MODE ACTIVE.");
+				const adapted = api.adaptProduct(product);
+				const draftId = "mock-draft-" + crypto.randomUUID();
+				const syncResp = await _syncListingToDashboard(adapted, product, draftId);
+				console.log("[SS Uploader] Mock sync response:", syncResp);
+				if (product.bulkMode || product.bulkSessionId) return {
 					ssBulk: true,
 					success: true,
 					draftId,
@@ -3625,46 +3674,135 @@
 					variationCount: adapted.prod_variations.length,
 					syncOk: !(syncResp && syncResp.success === false)
 				};
+				if (typeof window !== "undefined" && typeof ExtensionConfig !== "undefined" && ExtensionConfig.URLS?.WEB_APP_DASHBOARD) window.location.href = `${ExtensionConfig.URLS.WEB_APP_DASHBOARD}/ebay/listings`;
+				return {
+					success: true,
+					draftId
+				};
 			}
-			await chrome.storage.local.set({ [uploadSessionId]: {
-				product,
-				isImported: true,
-				draftId,
-				epsData,
-				smsAspects: aspectNames,
-				ssSummary,
-				stagedAt: Date.now(),
-				skuGuard: window._ssLastSkuConfirmation && window._ssLastSkuConfirmation.sentSku ? {
-					sentSku: window._ssLastSkuConfirmation.sentSku,
-					apiConfirmation: window._ssLastSkuConfirmation,
-					amazonAsin: product.parentAsin || product.asin || null,
-					amazonUrl: product.url || null,
-					title: adapted.prod_title || null
-				} : null
-			} });
-			console.log("[SS Uploader] Single variation — navigating to listing draft...");
-			window.location.href = `https://www.ebay.${suffix}/lstng?draftId=${draftId}&mode=AddItem&uploadSessionId=${uploadSessionId}`;
-		} else {
-			const uploadSessionId = crypto.randomUUID();
-			await chrome.storage.local.set({ [uploadSessionId]: {
-				product,
-				isImported: false,
-				draftId,
-				epsData,
-				smsAspects: aspectNames,
-				categoryId,
-				needsVariations: true,
-				ssSummary,
-				stagedAt: Date.now(),
-				...product.bulkMode ? {
-					bulkMode: true,
-					bulkSessionId: product.__ssBulkSessionId || null
-				} : {}
-			} });
-			console.log("[SS Uploader] Multi-variation — navigating to bulkedit MSKU editor...");
-			window.location.href = `https://bulkedit.ebay.${suffix}/msku?draftId=${draftId}&listingMode=AddItem&categoryId=${categoryId}&decimalSymbol=.&maxPics=12&loadDraft=true&uploadSessionId=${uploadSessionId}`;
+			console.log("[SS Uploader] Checking eBay login...");
+			if (!await api.checkEbayAuth()) throw new Error("You are not logged into eBay. Open eBay.com, sign in, then retry listing.");
+			await _runSafetyChecks(product);
+			if (product.useAiTitle) {
+				console.log("[SS Uploader] Generating AI title...");
+				try {
+					const aiTitle = await api.aiGenerateTitle(product);
+					if (aiTitle) product = {
+						...product,
+						title: aiTitle
+					};
+				} catch (e) {
+					console.warn("[SS AI] title gen failed:", e.message);
+				}
+			}
+			if (product.useAiDescription) {
+				console.log("[SS Uploader] Generating AI description...");
+				try {
+					const aiDesc = await api.aiGenerateDescription(product);
+					if (aiDesc) product = {
+						...product,
+						description: aiDesc,
+						bulletPoints: []
+					};
+				} catch (e) {
+					console.warn("[SS AI] description gen failed:", e.message);
+				}
+			} else if (!(product.description && (product.description.trim().startsWith("<") || product.description.includes("</")))) try {
+				const activeTemplate = await api.getSelectedListingTemplate();
+				if (activeTemplate) {
+					console.log("[SS Uploader] Applying active template to raw description");
+					product.description = api.compileTemplate(activeTemplate, product, product.description || "");
+					product.bulletPoints = [];
+				}
+			} catch (e) {
+				console.warn("[SS Uploader] Failed to apply template to raw description:", e);
+			}
+			const adapted = api.adaptProduct(product);
+			console.log("[SS Uploader] Fetching category recommendations...");
+			const categories = (await api.getCategoryRecommendations(adapted.prod_title)).searchCategories;
+			if (!categories?.length) throw new Error("No eBay categories found — make sure you are logged into eBay.com and try again.");
+			let categoryId;
+			for (const cat of categories) if (cat.leaf) {
+				categoryId = cat.value;
+				break;
+			}
+			if (!categoryId) categoryId = categories[0].value;
+			console.log("[SS Uploader] Category ID:", categoryId);
+			console.log("[SS Uploader] Creating listing draft...");
+			const [listingData, appData, parsedCsrf] = await api.createListing(adapted.prod_title, categoryId);
+			const { draftId, draftCsrfValue, epsData, listingModel, aspectNames } = api.extractListingDraft(listingData, appData, parsedCsrf);
+			console.log("[SS Uploader] Draft ID:", draftId, "— uploading images + fields...");
+			const _v0 = adapted.prod_variations && adapted.prod_variations[0] || {};
+			console.log("[SS Uploader] FINAL PAYLOAD →", {
+				title: adapted.prod_title,
+				titleLen: (adapted.prod_title || "").length,
+				descriptionLen: (adapted.prod_desc || "").length,
+				descriptionHead: (adapted.prod_desc || "").slice(0, 80),
+				price: _v0.price,
+				rawSupplierPrice: _v0.raw_supplier_price,
+				sku: _v0.sku,
+				skuEncoded: window.SSSkuEngine ? window.SSSkuEngine.encodeForEbay(_v0.sku || "") : _v0.sku,
+				variations: adapted.prod_variations.length
+			});
+			await api.updateListing(draftId, draftCsrfValue, epsData, listingModel, adapted);
+			console.log("[SS Uploader] Listing saved.");
+			const isSingleVariation = adapted.prod_variations.length <= 1;
+			const suffix = window.location.host.split("ebay").pop()?.replace(".", "") || "com";
+			const ssSummary = _buildSummary(adapted);
+			if (isSingleVariation) {
+				const uploadSessionId = crypto.randomUUID();
+				const syncResp = await _syncListingToDashboard(adapted, product, draftId);
+				if (product.bulkMode) {
+					console.log("[SS Uploader] Single variation (bulk) — done, returning result.");
+					return {
+						ssBulk: true,
+						success: true,
+						draftId,
+						listingId: syncResp && syncResp.listingId || null,
+						variationCount: adapted.prod_variations.length,
+						syncOk: !(syncResp && syncResp.success === false)
+					};
+				}
+				await chrome.storage.local.set({ [uploadSessionId]: {
+					product,
+					isImported: true,
+					draftId,
+					epsData,
+					smsAspects: aspectNames,
+					ssSummary,
+					stagedAt: Date.now(),
+					skuGuard: window._ssLastSkuConfirmation && window._ssLastSkuConfirmation.sentSku ? {
+						sentSku: window._ssLastSkuConfirmation.sentSku,
+						apiConfirmation: window._ssLastSkuConfirmation,
+						amazonAsin: product.parentAsin || product.asin || null,
+						amazonUrl: product.url || null,
+						title: adapted.prod_title || null
+					} : null
+				} });
+				console.log("[SS Uploader] Single variation — navigating to listing draft...");
+				window.location.href = `https://www.ebay.${suffix}/lstng?draftId=${draftId}&mode=AddItem&uploadSessionId=${uploadSessionId}`;
+			} else {
+				const uploadSessionId = crypto.randomUUID();
+				await chrome.storage.local.set({ [uploadSessionId]: {
+					product,
+					isImported: false,
+					draftId,
+					epsData,
+					smsAspects: aspectNames,
+					categoryId,
+					needsVariations: true,
+					ssSummary,
+					stagedAt: Date.now(),
+					...product.bulkMode ? {
+						bulkMode: true,
+						bulkSessionId: product.__ssBulkSessionId || null
+					} : {}
+				} });
+				console.log("[SS Uploader] Multi-variation — navigating to bulkedit MSKU editor...");
+				window.location.href = `https://bulkedit.ebay.${suffix}/msku?draftId=${draftId}&listingMode=AddItem&categoryId=${categoryId}&decimalSymbol=.&maxPics=12&loadDraft=true&uploadSessionId=${uploadSessionId}`;
+			}
 		}
-	} };
+	};
 	//#endregion
 	//#region background/bulk-core.js
 	window.SSBulkCore = (() => {
@@ -3851,6 +3989,7 @@
 				changed
 			};
 		}
+		const SCRAPE_TIMEOUT_MESSAGE = "Scraping timed out — the supplier page did not finish loading";
 		/** Detects errors that should pause the whole job, not just fail one item. */
 		function isJobBlockingError(message) {
 			const m = String(message || "");
@@ -3859,6 +3998,7 @@
 		return {
 			MIN_INTERVAL_MS,
 			DEFAULT_INTERVAL_MS,
+			SCRAPE_TIMEOUT_MESSAGE,
 			sanitizeIntervalMs,
 			createState,
 			nextQueuedItem,
@@ -3870,6 +4010,136 @@
 			summarizeProduct,
 			recoverState,
 			isJobBlockingError
+		};
+	})();
+	//#endregion
+	//#region background/sync-queue.js
+	window.SSSyncQueue = (() => {
+		"use strict";
+		const STORAGE_KEY = "listingSyncQueue";
+		const ALARM = "ss-sync-queue";
+		const MAX_ATTEMPTS = 10;
+		const MAX_ENTRIES = 50;
+		const BASE_DELAY_MS = 60 * 1e3;
+		const MAX_DELAY_MS = 3600 * 1e3;
+		/** Network errors (0), auth expiry, throttling and server errors are worth retrying. */
+		function isRetryable(status) {
+			const s = Number(status) || 0;
+			return s === 0 || s === 401 || s === 408 || s === 429 || s >= 500;
+		}
+		function _keyOf(payload) {
+			const p = payload || {};
+			return String(p.sku || p.ebaySku || p.amazon_asin || p.amazonAsin || p.supplier_id || "");
+		}
+		function enqueue(queue, payload, now) {
+			const list = Array.isArray(queue) ? queue.slice() : [];
+			const key = _keyOf(payload);
+			const existing = key ? list.findIndex((e) => e.key === key) : -1;
+			const entry = {
+				id: existing >= 0 ? list[existing].id : `${now}-${Math.random().toString(36).slice(2, 8)}`,
+				key,
+				payload,
+				attempts: 0,
+				nextAt: now,
+				queuedAt: now,
+				lastError: null
+			};
+			if (existing >= 0) list.splice(existing, 1);
+			list.push(entry);
+			return list.length > MAX_ENTRIES ? list.slice(list.length - MAX_ENTRIES) : list;
+		}
+		function due(queue, now) {
+			return (Array.isArray(queue) ? queue : []).filter((e) => (e.nextAt || 0) <= now);
+		}
+		/** Apply the outcome of one attempt. Returns the new queue. */
+		function afterAttempt(queue, id, result, now) {
+			const list = Array.isArray(queue) ? queue : [];
+			const out = [];
+			for (const e of list) {
+				if (e.id !== id) {
+					out.push(e);
+					continue;
+				}
+				if (result && result.success) continue;
+				if (!isRetryable(result && result.status)) continue;
+				const attempts = (e.attempts || 0) + 1;
+				if (attempts >= MAX_ATTEMPTS) continue;
+				const backoff = Math.min(MAX_DELAY_MS, BASE_DELAY_MS * Math.pow(2, attempts - 1));
+				const retryAfterMs = Number(result && result.retryAfter) > 0 ? Number(result.retryAfter) * 1e3 : 0;
+				out.push({
+					...e,
+					attempts,
+					nextAt: now + Math.max(backoff, retryAfterMs),
+					lastError: String(result && result.error || "unknown error").slice(0, 300)
+				});
+			}
+			return out;
+		}
+		async function _load() {
+			const data = await chrome.storage.local.get(STORAGE_KEY);
+			return Array.isArray(data[STORAGE_KEY]) ? data[STORAGE_KEY] : [];
+		}
+		async function _save(queue) {
+			await chrome.storage.local.set({ [STORAGE_KEY]: queue });
+			if (queue.length > 0) chrome.alarms.create(ALARM, { delayInMinutes: 1 });
+			else await chrome.alarms.clear(ALARM).catch(() => {});
+		}
+		/** Park a failed sync. Returns true when it was queued for retry. */
+		async function add(payload, result) {
+			if (!isRetryable(result && result.status)) return false;
+			let queue = enqueue(await _load(), payload, Date.now());
+			queue = afterAttempt(queue, queue[queue.length - 1].id, result, Date.now());
+			await _save(queue);
+			return queue.length > 0;
+		}
+		let flushing = false;
+		/**
+		* Retry every due entry once. `send(payload)` must resolve to
+		* { success, status, error, retryAfter }.
+		*/
+		async function flush(send) {
+			if (flushing) return {
+				sent: 0,
+				remaining: (await _load()).length
+			};
+			flushing = true;
+			let sent = 0;
+			try {
+				let queue = await _load();
+				for (const entry of due(queue, Date.now())) {
+					let result;
+					try {
+						result = await send(entry.payload);
+					} catch (e) {
+						result = {
+							success: false,
+							status: 0,
+							error: e && e.message ? e.message : String(e)
+						};
+					}
+					if (result && result.success) sent++;
+					queue = afterAttempt(await _load(), entry.id, result, Date.now());
+					await _save(queue);
+				}
+				return {
+					sent,
+					remaining: queue.length
+				};
+			} finally {
+				flushing = false;
+			}
+		}
+		return {
+			STORAGE_KEY,
+			ALARM,
+			MAX_ATTEMPTS,
+			MAX_ENTRIES,
+			isRetryable,
+			enqueue,
+			due,
+			afterAttempt,
+			add,
+			flush
 		};
 	})();
 	//#endregion
@@ -3896,7 +4166,7 @@
 	var BULK_LOCK_KEY = "bulkUploadLock";
 	var BULK_ALARM_NEXT = "ss-bulk-next";
 	var BULK_ALARM_RESUME = "ss-bulk-resume";
-	var SCRAPE_TIMEOUT_MS = 90 * 1e3;
+	var SCRAPE_TIMEOUT_MS = 150 * 1e3;
 	var UPLOAD_TIMEOUT_MS = 300 * 1e3;
 	var LOCK_STALE_MS = 300 * 1e3;
 	var bulkRuntime = {
@@ -4007,16 +4277,21 @@
 				const summary = window.SSBulkCore.summarizeProduct(product);
 				await transitionItem(item.id, summary);
 				const dupId = product.parentAsin || product.asin || product.sourceId || null;
-				if (dupId && typeof AuthHelper !== "undefined") try {
+				if (dupId && typeof AuthHelper !== "undefined") {
 					const dupResp = await AuthHelper.callEdgeFunction("check-duplicate", { asin: dupId });
-					if (dupResp && dupResp.data && dupResp.data.duplicate) {
+					if (!dupResp || dupResp.error || !dupResp.data || typeof dupResp.data.duplicate !== "boolean") throw new Error("Duplicate check could not run (" + (dupResp && dupResp.error || "no response") + ") — item not listed");
+					if (dupResp.data.duplicate) {
 						await finishItem(item.id, {
 							status: "skipped",
 							error: "Already listed (duplicate supplier ID)"
 						});
 						return scheduleNext();
 					}
-				} catch (_) {}
+					product = {
+						...product,
+						forceDuplicateOverride: true
+					};
+				}
 				product = window.SSBulkCore.applyOverrides(product, item.overrides);
 				if (state.settings.useAiTitle) product = {
 					...product,
@@ -4106,7 +4381,7 @@
 				if (done) return;
 				done = true;
 				cleanup();
-				reject(/* @__PURE__ */ new Error("Scraping timed out — page stuck, blocked, or CAPTCHA"));
+				reject(new Error(window.SSBulkCore.SCRAPE_TIMEOUT_MESSAGE));
 			}, SCRAPE_TIMEOUT_MS);
 			chrome.tabs.create({
 				url,
@@ -4209,7 +4484,23 @@
 	}
 	chrome.alarms.onAlarm.addListener((alarm) => {
 		if (alarm.name === BULK_ALARM_NEXT || alarm.name === BULK_ALARM_RESUME) processNextBulkItem();
+		if (window.SSSyncQueue && alarm.name === window.SSSyncQueue.ALARM) flushListingSyncQueue();
 	});
+	async function flushListingSyncQueue() {
+		try {
+			const out = await window.SSSyncQueue.flush((payload) => postCreateListing$1(payload, "sync-queue", { fromQueue: true }));
+			if (out.sent) console.log(`[listing-sync] retry queue: ${out.sent} synced, ${out.remaining} remaining`);
+		} catch (e) {
+			console.warn("[listing-sync] retry queue flush failed:", e?.message || e);
+		}
+	}
+	(async () => {
+		try {
+			if (!window.SSSyncQueue) return;
+			const q = (await chrome.storage.local.get(window.SSSyncQueue.STORAGE_KEY))[window.SSSyncQueue.STORAGE_KEY];
+			if (Array.isArray(q) && q.length) chrome.alarms.create(window.SSSyncQueue.ALARM, { delayInMinutes: 1 });
+		} catch (_) {}
+	})();
 	(async () => {
 		try {
 			const state = await loadBulkState();
@@ -4258,7 +4549,7 @@
 			console.warn("[listing-sync] Failed to record sync error:", err?.message || err);
 		}
 	}
-	async function postCreateListing$1(payload, source = "background") {
+	async function postCreateListing$1(payload, source = "background", opts = {}) {
 		if (typeof AuthHelper === "undefined") {
 			const error = "AuthHelper is not defined.";
 			await recordListingSyncError$1({
@@ -4286,13 +4577,20 @@
 				details: data,
 				payload
 			});
-			return {
+			const failure = {
 				success: false,
 				source,
 				status,
 				error,
-				details: data
+				details: data,
+				retryAfter: response.retryAfter || null
 			};
+			if (!opts.fromQueue && window.SSSyncQueue) try {
+				failure.queued = await window.SSSyncQueue.add(payload, failure);
+			} catch (e) {
+				console.warn("[listing-sync] could not queue retry:", e?.message || e);
+			}
+			return failure;
 		}
 		return {
 			success: true,
@@ -5204,9 +5502,12 @@
 			(async () => {
 				try {
 					if (typeof SSPricingRuleSync !== "undefined") {
+						const cache = await SSPricingRuleSync.sync(true);
+						const st = await chrome.storage.local.get("pricingRulesSyncStatus");
 						sendResponse({
-							success: true,
-							updatedAt: (await SSPricingRuleSync.sync(true))?.updatedAt || null
+							success: !!(cache && Array.isArray(cache.suppliers)),
+							updatedAt: cache?.updatedAt || null,
+							status: st.pricingRulesSyncStatus || null
 						});
 						return;
 					}
@@ -5317,6 +5618,11 @@
 			(async () => {
 				try {
 					if (typeof postCreateListing === "function") sendResponse(await postCreateListing(request.payload || {}, "background"));
+					else sendResponse({
+						success: false,
+						source: "background",
+						error: "Listing sync is unavailable in this extension build"
+					});
 				} catch (e) {
 					if (typeof recordListingSyncError === "function") await recordListingSyncError({
 						source: "background",
@@ -5391,22 +5697,66 @@
 				try {
 					const asin = request.asin;
 					if (!asin) {
-						sendResponse({ duplicate: false });
-						return;
-					}
-					const resp = await AuthHelper.callEdgeFunction("check-duplicate", { asin });
-					if (resp.error) {
 						sendResponse({
 							duplicate: false,
-							error: resp.error
+							checked: true
 						});
 						return;
 					}
-					sendResponse(resp.data || { duplicate: false });
+					const resp = await AuthHelper.callEdgeFunction("check-duplicate", { asin });
+					if (resp.error || !resp.data || typeof resp.data.duplicate !== "boolean") {
+						sendResponse({
+							duplicate: false,
+							checked: false,
+							error: resp.error || "Malformed check-duplicate response"
+						});
+						return;
+					}
+					sendResponse({
+						...resp.data,
+						checked: true
+					});
 				} catch (e) {
 					sendResponse({
 						duplicate: false,
+						checked: false,
 						error: e?.message || "check-duplicate failed"
+					});
+				}
+			})();
+			return true;
+		} else if (request.action === "CHECK_VERO") {
+			(async () => {
+				try {
+					const title = request.title;
+					if (!title) {
+						sendResponse({
+							flagged: false,
+							matches: [],
+							checked: true
+						});
+						return;
+					}
+					const resp = await AuthHelper.callEdgeFunction("check-vero", { title });
+					if (resp.error || !resp.data || typeof resp.data.flagged !== "boolean") {
+						sendResponse({
+							flagged: false,
+							matches: [],
+							checked: false,
+							error: resp.error || "Malformed check-vero response"
+						});
+						return;
+					}
+					sendResponse({
+						...resp.data,
+						checked: true
+					});
+				} catch (e) {
+					sendResponse({
+						flagged: false,
+						matches: [],
+						checked: false,
+						error: e?.message || "check-vero failed"
 					});
 				}
 			})();

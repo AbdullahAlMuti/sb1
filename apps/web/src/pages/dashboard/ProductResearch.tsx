@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { FeatureGate, useFeatureGate, TeaserWrapper } from '@/components/FeatureGate';
+import { useState } from 'react';
+import { FeatureGate } from '@/components/FeatureGate';
 import { supabase } from '@repo/api-client/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@repo/ui/components/ui/card';
 import { Input } from '@repo/ui/components/ui/input';
@@ -65,78 +65,6 @@ const priceRanges = [
   { value: '250+', label: '$250+' },
 ];
 
-const MOCK_TRIAL_RESEARCH_RESULTS: ResearchResult = {
-  analysis: {
-    marketDemand: 'high',
-    competitionLevel: 'medium',
-    profitPotential: 'high',
-    trendingStatus: 'trending up',
-    summary: 'Wireless Earbuds represent a highly lucrative market segment with consistent upward search volume. Competition is moderate on eBay, but strong profit margins can be captured by sourcing from verified wholesale suppliers and leveraging optimized listings with targeted keywords.'
-  },
-  products: [
-    {
-      title: 'Premium Noise-Cancelling Wireless Earbuds (Black)',
-      estimatedSellPrice: 39.99,
-      estimatedSourcePrice: 15.50,
-      estimatedProfit: 24.49,
-      profitMargin: 61,
-      demandScore: 88,
-      competitionScore: 45,
-      sourceRecommendation: 'Amazon Supplier',
-      keyFeatures: ['Active Noise Cancelling', '30hr Battery Life', 'Bluetooth 5.3', 'IPX7 Waterproof'],
-      tips: 'List this item with keywords like "ANC Earbuds", "Wireless Earphones", and highlight the water-resistance for workout users.'
-    },
-    {
-      title: 'Ultra-Lightweight Sport Wireless Earbuds (Red/Black)',
-      estimatedSellPrice: 29.99,
-      estimatedSourcePrice: 11.20,
-      estimatedProfit: 18.79,
-      profitMargin: 62,
-      demandScore: 78,
-      competitionScore: 38,
-      sourceRecommendation: 'Walmart Supplier',
-      keyFeatures: ['Earhooks', 'Hi-Fi Stereo', '10hr Playtime', 'Built-in Mic'],
-      tips: 'Target fitness enthusiasts. Sourcing packaging in bulk drops shipping costs by 12%.'
-    },
-    {
-      title: 'Mini Bluetooth Wireless Earbuds with LED Charging Case',
-      estimatedSellPrice: 24.99,
-      estimatedSourcePrice: 8.50,
-      estimatedProfit: 16.49,
-      profitMargin: 66,
-      demandScore: 92,
-      competitionScore: 65,
-      sourceRecommendation: 'Amazon Wholesale',
-      keyFeatures: ['LED Battery Display', 'Touch Control', 'Pocket Size'],
-      tips: 'Very high demand. Focus on the pocket-sized convenience and the visual LED indicator in your eBay gallery images.'
-    },
-    {
-      title: 'Gaming low-latency Wireless Earbuds with RGB Lights',
-      estimatedSellPrice: 45.00,
-      estimatedSourcePrice: 18.00,
-      estimatedProfit: 27.00,
-      profitMargin: 60,
-      demandScore: 71,
-      competitionScore: 50,
-      sourceRecommendation: 'Walmart Electronics',
-      keyFeatures: ['45ms Low Latency', 'RGB Breathing Light', 'Dual Modes'],
-      tips: 'Position as a gaming accessory. Key keywords include "Low Latency Bluetooth Earbuds" and "RGB Earbuds".'
-    },
-    {
-      title: 'Pro Audiophile Wireless Earbuds with Dual Drivers',
-      estimatedSellPrice: 59.99,
-      estimatedSourcePrice: 25.00,
-      estimatedProfit: 34.99,
-      profitMargin: 58,
-      demandScore: 65,
-      competitionScore: 30,
-      sourceRecommendation: 'Amazon Premium',
-      keyFeatures: ['Dual Drivers', 'Hi-Res Audio', 'Hybrid ANC', '6 Mics'],
-      tips: 'Premium category. Highlight sound quality and hybrid active noise cancellation to justify the higher selling price.'
-    }
-  ]
-};
-
 export default function ProductResearch() {
   return (
     <FeatureGate flag="ai_product_research">
@@ -152,16 +80,7 @@ function ProductResearchContent() {
   const [isSearching, setIsSearching] = useState(false);
   const [results, setResults] = useState<ResearchResult | null>(null);
   
-  const { isTrialing, gateAction } = useFeatureGate();
-
   const ANY_OPTION_VALUE = '__any__';
-
-  useEffect(() => {
-    if (isTrialing) {
-      setResults(MOCK_TRIAL_RESEARCH_RESULTS);
-      setSearchQuery('Wireless Earbuds');
-    }
-  }, [isTrialing]);
 
   const handleSearch = async () => {
     if (!searchQuery.trim()) {
@@ -252,7 +171,7 @@ function ProductResearchContent() {
                 placeholder="e.g., Wireless earbuds, Kitchen gadgets, Pet accessories..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && gateAction(handleSearch)}
+                onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
                 className="h-12"
               />
             </div>
@@ -285,7 +204,7 @@ function ProductResearchContent() {
               </SelectContent>
             </Select>
             <Button 
-              onClick={() => gateAction(handleSearch)} 
+              onClick={() => handleSearch()} 
               disabled={isSearching}
               className="h-12 px-8 bg-primary hover:bg-primary/95 text-primary-foreground"
             >
@@ -373,11 +292,7 @@ function ProductResearchContent() {
               <Target className="h-5 w-5 text-primary" />
               Product Recommendations
             </h2>
-            <TeaserWrapper 
-              totalCount={results.products.length} 
-              feature="product recommendations" 
-              containerClassName="grid grid-cols-1 lg:grid-cols-2 gap-4"
-            >
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {results.products.map((product, index) => (
                 <Card key={index} className="hover:border-primary/50 transition-colors overflow-hidden">
                   <CardHeader className="pb-2">
@@ -457,7 +372,7 @@ function ProductResearchContent() {
                   </CardContent>
                 </Card>
               ))}
-            </TeaserWrapper>
+            </div>
           </div>
         </div>
       )}

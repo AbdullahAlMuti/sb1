@@ -17,6 +17,7 @@ export interface ListOptions {
   select?: string;
   /** Equality filters applied with `.eq`. */
   filters?: Record<string, string | number | boolean | null>;
+  gte?: { column: string; value: string };
   order?: Order | Order[];
   /** 1-based page. When set with `pageSize`, applies `.range()`. */
   page?: number;
@@ -36,6 +37,8 @@ export async function list<T = unknown>(table: string, opts: ListOptions = {}): 
   for (const [col, value] of Object.entries(opts.filters ?? {})) {
     query = query.eq(col, value);
   }
+
+  if (opts.gte) query = query.gte(opts.gte.column, opts.gte.value);
 
   const orders = opts.order ? (Array.isArray(opts.order) ? opts.order : [opts.order]) : [];
   for (const o of orders) {
@@ -135,9 +138,9 @@ export interface AdminActionLog {
 /**
  * Write an admin audit entry for a direct table mutation (RPC-based mutations
  * audit themselves). Best-effort: a logging failure must never roll back the
- * operator's action, but it is surfaced to the console for follow-up.
+ * operator's action. Returns whether the entry was written.
  */
-export async function logAdminAction(entry: AdminActionLog): Promise<void> {
+export async function logAdminAction(entry: AdminActionLog): Promise<boolean> {
   try {
     await rpc("log_admin_action", {
       p_target_user_id: entry.targetUserId ?? null,
@@ -149,7 +152,9 @@ export async function logAdminAction(entry: AdminActionLog): Promise<void> {
       p_reason: entry.reason ?? null,
       p_metadata: null,
     });
+    return true;
   } catch (err) {
     console.warn("[admin audit] failed to log action", entry.action, err);
+    return false;
   }
 }

@@ -205,12 +205,12 @@
     },
     {
       "matches": [
-        "https://www.ebay.com/sh/ord*",
-        "https://www.ebay.com/mesh/ord*",
-        "https://www.ebay.com/sh/reports*"
+        "https://www.ebay.com/sh/*",
+        "https://www.ebay.com/mesh/ord*"
       ],
       "js": [
-        "content_scripts/ebay_orders_sync_trigger.js"
+        "content_scripts/order_sync_view.js",
+        "content_scripts/order_sync_control.js"
       ],
       "run_at": "document_idle"
     },

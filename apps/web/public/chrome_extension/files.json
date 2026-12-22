@@ -16,6 +16,7 @@
   "background/listing-runner.js",
   "background/message-router.js",
   "background/setup.js",
+  "background/sync-queue.js",
   "build/aliexpress.bundle.js",
   "build/amazon.bundle.js",
   "build/background.bundle.js",
@@ -49,6 +50,7 @@
   "common/images/upload/ebay-image-uploader.js",
   "common/listing-card-core.js",
   "common/listing-draft.js",
+  "common/listing-readiness.js",
   "common/message-handler.js",
   "common/panel-extended.js",
   "common/performance.js",
@@ -59,6 +61,7 @@
   "common/sku-engine.js",
   "common/storage.js",
   "common/sync-utils.js",
+  "common/title-quality.js",
   "common/ui.js",
   "common/undo-manager.js",
   "common/variation-normalizer.js",
@@ -122,5 +125,6 @@
   "ui/panel.js",
   "ui/popup_fix.css",
   "ui/product-details-popup.css",
-  "ui/product-details-popup.html"
+  "ui/product-details-popup.html",
+  "ui/tokens.css"
 ]

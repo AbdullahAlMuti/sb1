@@ -1,9 +1,7 @@
 import { useMemo, useState } from "react";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@repo/ui/components/ui/button";
-import { Card, CardContent } from "@repo/ui/components/ui/card";
-import { Input } from "@repo/ui/components/ui/input";
-import { Search } from "lucide-react";
+import { cardClass, SearchBox } from "../ui/Card";
 import { PageHeader } from "../ui/PageHeader";
 import { DataTable, type Column, type SortState } from "../ui/DataTable";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -103,14 +101,14 @@ export function EntityListPage<T>({ module, hideHeader }: { module: EntityModule
   );
 
   const createButton = module.fields && (
-    <Button className="rounded-xl bg-blue-600 hover:bg-blue-700" onClick={() => setEditing(null)}>
+    <Button size="sm" className="h-9 text-[13px]" onClick={() => setEditing(null)}>
       <Plus className="mr-2 h-4 w-4" />
       New {module.singular}
     </Button>
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {hideHeader
         ? createButton && <div className="flex justify-end">{createButton}</div>
         : (
@@ -122,17 +120,10 @@ export function EntityListPage<T>({ module, hideHeader }: { module: EntityModule
           />
         )}
 
-      <Card className="rounded-2xl border-slate-200">
-        <CardContent className="space-y-4 p-4">
+      <section className={cardClass}>
           {module.search && (
-            <div className="relative max-w-sm">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <Input
-                placeholder={`Search ${module.label.toLowerCase()}...`}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="h-9 rounded-xl pl-9"
-              />
+            <div className="border-b border-border px-4">
+              <SearchBox value={query} onChange={setQuery} placeholder={`Search ${module.label.toLowerCase()}`} />
             </div>
           )}
 
@@ -162,8 +153,7 @@ export function EntityListPage<T>({ module, hideHeader }: { module: EntityModule
               )
             }
           />
-        </CardContent>
-      </Card>
+      </section>
 
       {module.fields && (
         <EntityFormDialog

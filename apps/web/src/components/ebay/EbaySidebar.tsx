@@ -7,7 +7,6 @@ import {
   Gem,
   HelpCircle,
   LayoutDashboard,
-  ListPlus,
   LogOut,
   Package,
   Puzzle,
@@ -22,12 +21,15 @@ import {
   ArrowUpCircle,
   Download,
   Gift,
-  Info
+  Info,
+  type LucideIcon
 } from 'lucide-react';
 import { Button } from '@repo/ui/components/ui/button';
 import { useAuth } from '@repo/auth/hooks/useAuth';
 import { useSubscription } from '@repo/auth/hooks/useSubscription';
 import { cn } from '@repo/ui/lib/utils';
+import { EBAY_PAGES, type EbayPageKey } from '@repo/config/ebayMenu';
+import { useEbayMenu } from '@/hooks/useEbayMenu';
 import { prefetchListings } from '@/components/dashboard/listings/useListingsPage';
 import SellerSuitLogo from '@repo/ui/brand/SellerSuitLogo';
 import { Avatar, AvatarFallback, AvatarImage } from '@repo/ui/components/ui/avatar';
@@ -38,22 +40,28 @@ import {
   PopoverTrigger,
 } from '@repo/ui/components/ui/popover';
 
-const EBAY_NAV_ITEMS = [
-  { key: 'overview', path: '/dashboard/ebay', icon: LayoutDashboard, label: 'Overview' },
-  { key: 'listings', path: '/dashboard/ebay/listings', icon: Package, label: 'Listings' },
-  { key: 'new-listing', path: '/dashboard/ebay/listings/new', icon: ListPlus, label: 'New Listing' },
-  { key: 'bulk-lister', path: '/dashboard/ebay/bulk-lister', icon: Layers, label: 'Bulk Lister' },
-  { key: 'listing-templates', path: '/dashboard/ebay/templates', icon: LayoutTemplate, label: 'Listing Template' },
-  { key: 'orders', path: '/dashboard/ebay/orders', icon: ShoppingCart, label: 'eBay Orders' },
-  { key: 'auto-orders', path: '/dashboard/ebay/auto-orders', icon: Truck, label: 'Auto Orders' },
-  { key: 'product-research', path: '/dashboard/ebay/product-research', icon: Search, label: 'Product Research' },
-  { key: 'must-sell', path: '/dashboard/ebay/must-sell', icon: Flame, label: 'Must Sell' },
-  { key: 'profitable-products', path: '/dashboard/ebay/profitable-products', icon: Gem, label: 'Profitable Products' },
-  { key: 'calculator', path: '/dashboard/ebay/calculator', icon: Calculator, label: 'Calculator' },
-  { key: 'extension', path: '/dashboard/ebay/extension', icon: Puzzle, label: 'Extension' },
-];
+const EBAY_ICONS: Record<EbayPageKey, LucideIcon> = {
+  overview: LayoutDashboard,
+  listings: Package,
+  orders: ShoppingCart,
+  'bulk-lister': Layers,
+  'listing-templates': LayoutTemplate,
+  'auto-orders': Truck,
+  'product-research': Search,
+  'must-sell': Flame,
+  'profitable-products': Gem,
+  calculator: Calculator,
+  extension: Puzzle,
+};
 
-const EBAY_FOOTER_ITEMS = [
+interface NavItem {
+  key: string;
+  path: string;
+  icon: LucideIcon;
+  label: string;
+}
+
+const EBAY_FOOTER_ITEMS: NavItem[] = [
   { key: 'help', path: '/documentation', icon: HelpCircle, label: 'Help' },
 ];
 
@@ -70,6 +78,7 @@ export function EbaySidebar({ isMobile, onMobileClose, isCollapsed = false, onTo
   const queryClient = useQueryClient();
   const { user, profile, signOut } = useAuth();
   const { subscribed } = useSubscription();
+  const menu = useEbayMenu();
   const effectiveCollapsed = isMobile ? false : isCollapsed;
 
   const isActive = (path: string) => {
@@ -79,7 +88,7 @@ export function EbaySidebar({ isMobile, onMobileClose, isCollapsed = false, onTo
     return location.pathname.startsWith(path);
   };
 
-  const renderItem = (item: (typeof EBAY_NAV_ITEMS)[number] | (typeof EBAY_FOOTER_ITEMS)[number]) => {
+  const renderItem = (item: NavItem) => {
     const Icon = item.icon;
     const active = isActive(item.path);
 
@@ -137,7 +146,7 @@ export function EbaySidebar({ isMobile, onMobileClose, isCollapsed = false, onTo
       </div>
 
       <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto scrollbar-thin">
-        {EBAY_NAV_ITEMS.map(renderItem)}
+        {menu.map((page) => renderItem({ ...page, icon: EBAY_ICONS[page.key], path: EBAY_PAGES.find((p) => p.key === page.key)!.path }))}
 
         <div className="my-3 border-t border-border" />
 

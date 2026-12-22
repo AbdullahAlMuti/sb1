@@ -1,3 +1,4 @@
+import { hasFeature } from "./features.ts";
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveCorsHeaders } from "./cors.ts";
 
@@ -648,147 +649,12 @@ export async function resolveExtensionOrLegacyAuth(
   }
 }
 
-export async function requireFeatureEntitlement(
+/** The workspace no longer matters: access belongs to the customer. */
+export function requireFeatureEntitlement(
   supabase: SupabaseClient,
   userId: string,
-  workspaceId: string | null,
-  featureKey: string
+  _workspaceId: string | null,
+  featureKey: string,
 ): Promise<boolean> {
-  let overrideQuery = supabase
-    .from("feature_overrides")
-    .select("enabled, expires_at")
-    .eq("feature_key", featureKey);
-
-  overrideQuery = workspaceId
-    ? overrideQuery.or(`user_id.eq.${userId},workspace_id.eq.${workspaceId}`)
-    : overrideQuery.eq("user_id", userId);
-
-  const { data: overrides } = await overrideQuery;
-  for (const override of overrides || []) {
-    if (override.expires_at && new Date(override.expires_at).getTime() <= Date.now()) continue;
-    if (override.enabled === false) return false;
-    if (override.enabled === true) return true;
-  }
-
-  // Fetch all candidates in parallel: profiles.plan_id, user_plans, subscriptions
-  const [
-    profileRes,
-    userPlanRes,
-    subRes
-  ] = await Promise.all([
-    supabase.from("profiles").select("plan_id, is_active, account_status, selected_plan_id, payment_status, subscription_status").eq("id", userId).maybeSingle(),
-    supabase.from("user_plans").select("plan_id, status").eq("user_id", userId).maybeSingle(),
-    workspaceId
-      ? supabase
-          .from("subscriptions")
-          .select("plan_id, status")
-          .eq("workspace_id", workspaceId)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle()
-      : Promise.resolve({ data: null })
-  ]);
-
-  const profile = profileRes.data;
-  const userPlan = userPlanRes.data;
-  const subscription = subRes.data;
-
-  // Block suspended/banned/inactive profiles
-  if (profile?.is_active === false || ["Suspended", "Banned"].includes(profile?.account_status || "")) {
-    return false;
-  }
-
-  // Admin users get access to all features — no plan or subscription required
-  const { data: roleRows } = await supabase.from("user_roles").select("role").eq("user_id", userId);
-  const isAdminUser = (roleRows || []).some(
-    (r: any) => r.role === "admin" || r.role === "super_admin" || r.role === "moderator"
-  );
-  if (isAdminUser) return true;
-
-  // Enforce active paid subscription for non-admins
-  const isPaid = profile?.payment_status === "paid" || profile?.payment_status === "succeeded";
-  const isSubscriptionActive = profile?.subscription_status === "active" || profile?.subscription_status === "trialing";
-  if ((!profile?.selected_plan_id && !profile?.plan_id) || !isPaid || !isSubscriptionActive) {
-    return false;
-  }
-
-  let planId: string | null = null;
-  let isPlanActive = false;
-
-  // 1. Check workspace subscription
-  if (subscription && (subscription.status === "active" || subscription.status === "trialing")) {
-    planId = subscription.plan_id;
-    isPlanActive = true;
-  }
-
-  // 2. Check user plan
-  if (!isPlanActive && userPlan && (userPlan.status === "active" || userPlan.status === "trialing")) {
-    planId = userPlan.plan_id;
-    isPlanActive = true;
-  }
-
-  // 3. Fallback to profiles.plan_id if profile is active
-  if (!isPlanActive && profile && profile.plan_id) {
-    planId = profile.plan_id;
-    isPlanActive = true;
-  }
-
-  if (!isPlanActive || !planId) return false;
-
-  // Query the plan
-  const { data: plan } = await supabase
-    .from("plans")
-    .select("id, features, seo_enabled, auto_orders_enabled, is_trial")
-    .eq("id", planId)
-    .maybeSingle();
-
-  if (!plan) return false;
-
-  // Core features allowed for any active plan
-  if (featureKey === "ebay_listing_create" || featureKey === "listing_access") {
-    return true;
-  }
-
-  // Trial plans get access to all features to test the product
-  if (plan.is_trial) {
-    return true;
-  }
-
-  // SEO/AI tools based on plan flag
-  if (
-    featureKey === "description_generation" ||
-    featureKey === "title_generation" ||
-    featureKey === "seo_titles" ||
-    featureKey === "seo_descriptions"
-  ) {
-    if (plan.seo_enabled) return true;
-  }
-
-  // Order syncing/Auto-orders based on plan flag
-  if (
-    featureKey === "ebay_order_sync" ||
-    featureKey === "order_sync" ||
-    featureKey === "auto_orders"
-  ) {
-    if (plan.auto_orders_enabled) return true;
-  }
-
-  // Query feature entitlements in DB
-  const { data: entitlement } = await supabase
-    .from("feature_entitlements")
-    .select("enabled")
-    .eq("feature_key", featureKey)
-    .eq("plan_id", plan.id)
-    .maybeSingle();
-
-  if (entitlement) return Boolean(entitlement.enabled);
-
-  const features = plan.features as any;
-  if (Array.isArray(features)) {
-    return features.includes(featureKey);
-  } else if (features && typeof features === "object") {
-    return Boolean(features[featureKey]);
-  }
-
-  return false;
+  return hasFeature(supabase, userId, featureKey);
 }

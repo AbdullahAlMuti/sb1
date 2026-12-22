@@ -12,7 +12,7 @@ const logPIIAccess = async (
   metadata: Record<string, unknown>
 ) => {
   try {
-    await supabase.from("audit_logs").insert({
+    const { error } = await supabase.from("audit_logs").insert({
       user_id: userId,
       entity_type: "ebay_orders",
       action,
@@ -22,6 +22,7 @@ const logPIIAccess = async (
         timestamp: new Date().toISOString(),
       },
     });
+    if (error) console.error("[ebay-orders] Failed to log PII access", error);
   } catch (err) {
     console.error("[ebay-orders] Failed to log PII access", err);
   }
@@ -189,7 +190,8 @@ Deno.serve(async (req) => {
         (order: any) => order.buyer_email || order.shipping_address
       );
       if (hasPII) {
-        await logPIIAccess(supabase, userId, "list_orders_with_pii", {
+        // Users cannot write audit rows themselves, so this needs the service client.
+        await logPIIAccess(supabaseAdmin, userId, "list_orders_with_pii", {
           order_count: data?.length ?? 0,
           search_query: search ?? null,
           status_filter: status !== "all" ? status : null,

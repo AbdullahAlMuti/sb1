@@ -199,7 +199,6 @@ export default function Alerts() {
   }
 
   return (
-    <FeatureGate flag="price_monitoring">
     <div className="space-y-6">
       {/* Header */}
       <motion.div
@@ -343,6 +342,7 @@ export default function Alerts() {
 
         {/* Inventory Alerts Tab */}
         <TabsContent value="alerts">
+          <FeatureGate flag="price_monitoring">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle className="text-lg flex items-center gap-2">
@@ -408,9 +408,9 @@ export default function Alerts() {
               )}
             </CardContent>
           </Card>
+          </FeatureGate>
         </TabsContent>
       </Tabs>
     </div>
-    </FeatureGate>
   );
 }

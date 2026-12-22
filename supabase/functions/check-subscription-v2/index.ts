@@ -50,6 +50,28 @@ function toPlanDetails(row: Record<string, unknown> | null): PlanDetails | null 
   };
 }
 
+const PROFILE_COLUMNS =
+  "credits, plan_id, stripe_customer_id, subscription_id, selected_plan_id, pending_plan_id, payment_status, subscription_status, current_period_end";
+const USER_PLAN_COLUMNS =
+  "plan_id, status, trial_end, orders_used, credits_used, current_period_start, current_period_end, stripe_subscription_id";
+
+// The user id a token claims. Only used to start reading early: nothing read
+// with it is used until Auth has confirmed the token belongs to that user.
+function claimedUserId(token: string): string | null {
+  try {
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const sub = JSON.parse(atob(part)).sub;
+    return typeof sub === "string" && sub ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
+function sameTime(a: unknown, b: unknown): boolean {
+  if (!a || !b) return !a && !b;
+  return new Date(String(a)).getTime() === new Date(String(b)).getTime();
+}
+
 function emptyResponse(extra?: Record<string, unknown>) {
   return {
     subscribed: false,
@@ -103,7 +125,32 @@ serve(async (req) => {
       });
     }
 
-    const { data: userData, error: userError } = await supabaseAuthClient.auth.getUser(token);
+    const readUserPlan = async (userId: string) =>
+      (await supabaseServiceClient
+        .from("user_plans")
+        .select(USER_PLAN_COLUMNS)
+        .eq("user_id", userId)
+        .maybeSingle()).data;
+
+    const readAccount = async (userId: string) => {
+      const [profile, userPlan, listings] = await Promise.all([
+        supabaseServiceClient.from("profiles").select(PROFILE_COLUMNS).eq("id", userId).maybeSingle(),
+        readUserPlan(userId),
+        supabaseServiceClient
+          .from("listings")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", userId)
+          .eq("status", "active"),
+      ]);
+      return { profile: profile.data, userPlan, listingsCount: listings.count };
+    };
+
+    // Confirm the token and read the account at the same time.
+    const claimedId = claimedUserId(token);
+    const [{ data: userData, error: userError }, earlyAccount] = await Promise.all([
+      supabaseAuthClient.auth.getUser(token),
+      claimedId ? readAccount(claimedId) : null,
+    ]);
 
     if (userError || !userData?.user?.email) {
       logStep("Auth error - returning unauthenticated response", {
@@ -118,11 +165,14 @@ serve(async (req) => {
     const user = userData.user;
     const stripe = new Stripe(stripeKey, { apiVersion: "2025-08-27.basil" });
 
-    const { data: profile } = await supabaseServiceClient
-      .from("profiles")
-      .select("credits, plan_id, stripe_customer_id, subscription_id")
-      .eq("id", user.id)
-      .maybeSingle();
+    const { profile, userPlan: storedPlan, listingsCount } =
+      earlyAccount && claimedId === user.id ? earlyAccount : await readAccount(user.id);
+
+    // Local plan state: trials and lapsed subscriptions have no live Stripe
+    // subscription, so user_plans + profiles.plan_id carry the state.
+    // Read again below only if this request changes it.
+    let userPlan = storedPlan;
+    let userPlanChanged = false;
 
     // Create a mutable copy of the profile data so we can update it in memory
     // and return the fresh credits and plan ID to the client.
@@ -158,7 +208,14 @@ serve(async (req) => {
       return null;
     };
 
-    const subscription = await findActiveSubscription();
+    const readPlan = async (planId: string) =>
+      (await supabaseServiceClient.from("plans").select(PLAN_COLUMNS).eq("id", planId).maybeSingle()).data;
+
+    const storedPlanId = storedPlan?.plan_id || profile?.plan_id || null;
+    const [subscription, storedPlanRow] = await Promise.all([
+      findActiveSubscription(),
+      storedPlanId ? readPlan(storedPlanId) : null,
+    ]);
     const hasActiveSub = Boolean(
       subscription && (subscription.status === "active" || subscription.status === "trialing"),
     );
@@ -171,15 +228,10 @@ serve(async (req) => {
     // local active/trialing plan, and only when a Stripe customer id is known.
     if (!subscription && typeof profile?.stripe_customer_id === "string" && profile.stripe_customer_id) {
       try {
-        const { data: localPlan } = await supabaseServiceClient
-          .from("user_plans")
-          .select("status")
-          .eq("user_id", user.id)
-          .maybeSingle();
         const alreadyActive =
-          localPlan?.status === "active" ||
-          localPlan?.status === "trialing" ||
-          localPlan?.status === "past_due";
+          storedPlan?.status === "active" ||
+          storedPlan?.status === "trialing" ||
+          storedPlan?.status === "past_due";
 
         if (!alreadyActive) {
           const sessions = await stripe.checkout.sessions.list({
@@ -190,6 +242,7 @@ serve(async (req) => {
             (s: Stripe.Checkout.Session) => s.mode === "payment" && s.payment_status === "paid" && s.metadata?.plan_id,
           );
           if (paidTrialSession?.metadata?.plan_id) {
+            userPlanChanged = true;
             const result = await activateTrial(supabaseServiceClient, stripe, {
               userId: user.id,
               planId: paidTrialSession.metadata.plan_id,
@@ -245,8 +298,25 @@ serve(async (req) => {
         billingInterval = billingIntervalForPrice(planDetails, stripePriceId ?? null);
       }
 
+      // Already saved exactly like this: writing it again would only cost time,
+      // and every write makes open dashboards run this check once more.
+      const alreadySaved = Boolean(
+        planDetails && storedPlan && profile &&
+          storedPlan.plan_id === planDetails.id &&
+          storedPlan.status === "active" &&
+          storedPlan.stripe_subscription_id === stripeSubscriptionId &&
+          sameTime(storedPlan.current_period_end, subscriptionEnd) &&
+          profile.plan_id === planDetails.id &&
+          profile.selected_plan_id === planDetails.id &&
+          !profile.pending_plan_id &&
+          profile.payment_status === "paid" &&
+          profile.subscription_status === "active" &&
+          sameTime(profile.current_period_end, subscriptionEnd),
+      );
+
       // Persist plan info (best-effort) for paid subscriptions
-      if (planDetails && hasActiveSub) {
+      if (planDetails && hasActiveSub && !alreadySaved) {
+        userPlanChanged = true;
         const { data: existingPlan } = await supabaseServiceClient
           .from("user_plans")
           .select("id, plan_id, current_period_end")
@@ -345,7 +415,7 @@ serve(async (req) => {
         // Re-fetch profile to ensure in-memory state is fresh
         const { data: freshProfile } = await supabaseServiceClient
           .from("profiles")
-          .select("credits, plan_id, stripe_customer_id, subscription_id")
+          .select(PROFILE_COLUMNS)
           .eq("id", user.id)
           .maybeSingle();
         if (freshProfile) {
@@ -356,25 +426,14 @@ serve(async (req) => {
       }
     }
 
-    // Local plan state: trials and lapsed subscriptions have no live Stripe
-    // subscription, so user_plans + profiles.plan_id carry the state.
-    const { data: userPlan } = await supabaseServiceClient
-      .from("user_plans")
-      .select(
-        "plan_id, status, trial_end, orders_used, credits_used, current_period_start, current_period_end",
-      )
-      .eq("user_id", user.id)
-      .maybeSingle();
+    if (userPlanChanged) userPlan = await readUserPlan(user.id);
 
     if (!planDetails) {
       const localPlanId = userPlan?.plan_id || profileObj?.plan_id;
       if (localPlanId) {
-        const { data: pData } = await supabaseServiceClient
-          .from("plans")
-          .select(PLAN_COLUMNS)
-          .eq("id", localPlanId)
-          .maybeSingle();
-        planDetails = toPlanDetails(pData);
+        planDetails = toPlanDetails(
+          localPlanId === storedPlanId ? storedPlanRow : await readPlan(localPlanId),
+        );
         if (planDetails?.is_trial) billingInterval = "one_time";
       }
     }
@@ -438,7 +497,7 @@ serve(async (req) => {
 
         const { data: freshProfile } = await supabaseServiceClient
           .from("profiles")
-          .select("credits, plan_id, stripe_customer_id, subscription_id")
+          .select(PROFILE_COLUMNS)
           .eq("id", user.id)
           .maybeSingle();
         if (freshProfile) {
@@ -456,14 +515,6 @@ serve(async (req) => {
 
     // Credits accounting: profiles.credits is the authoritative remaining
     // balance; plans.credits_per_month is the per-period total.
-    const [{ count: listingsCount }] = await Promise.all([
-      supabaseServiceClient
-        .from("listings")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", user.id)
-        .eq("status", "active"),
-    ]);
-
     const creditsRemaining = Math.max(profileObj?.credits ?? 0, 0);
     const creditsTotal = planDetails && (access === "active" || access === "trial")
       ? planDetails.credits_per_month

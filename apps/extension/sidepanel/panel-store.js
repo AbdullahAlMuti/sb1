@@ -8,11 +8,7 @@
     'saasToken',
     'userEmail',
     'saasUser',
-    'lastSyncTime',
-    'ebaySyncEnabled',
-    'ebaySyncInterval',
-    'ebaySyncDays',
-    'ebaySessionRequired'
+    'orderSync'
   ];
 
   const state = {
@@ -22,13 +18,7 @@
     variants: [],
     marketplace: null,
     auth: { isValid: false, email: null, type: null, config: null },
-    sync: {
-      enabled: true,
-      intervalMins: 60,
-      days: 90,
-      lastSync: null,
-      ebaySessionRequired: false
-    },
+    sync: { enabled: false, lastSync: null, nextAt: null },
     listeners: []
   };
 
@@ -59,13 +49,12 @@
   }
 
   function applySyncFromStorage(data) {
-    state.sync.enabled = data.ebaySyncEnabled !== false;
-    state.sync.intervalMins = data.ebaySyncInterval
-      ? Math.round(data.ebaySyncInterval / 60000)
-      : 60;
-    state.sync.days = data.ebaySyncDays || 90;
-    state.sync.lastSync = data.lastSyncTime || null;
-    state.sync.ebaySessionRequired = !!data.ebaySessionRequired;
+    const sync = data.orderSync || {};
+    state.sync = {
+      enabled: !!sync.schedule?.enabled,
+      lastSync: sync.lastSuccessAt || null,
+      nextAt: sync.nextAt || null
+    };
   }
 
   function hydrate() {
@@ -136,7 +125,7 @@
       changed = false; // notify handled async above
     }
 
-    const syncKeys = ['lastSyncTime', 'ebaySyncEnabled', 'ebaySyncInterval', 'ebaySyncDays', 'ebaySessionRequired'];
+    const syncKeys = ['orderSync'];
     if (syncKeys.some(k => k in changes)) {
       chrome.storage.local.get(syncKeys, data => {
         applySyncFromStorage(data);
