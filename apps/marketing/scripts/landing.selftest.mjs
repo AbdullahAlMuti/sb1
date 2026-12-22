@@ -152,6 +152,15 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    await page.locator("#roas input").first().fill("50");
+    assert.match(await page.locator("#roas p").innerText(), /7.00x/);
+    await page.locator("#batch-input").fill("Lamp, 29, 12, 2");
+    assert.match(await page.locator(".ss-check-row").innerText(), /11.00/);
+    await page.locator("#calendar input[type=date]").fill("2028-03-10");
+    assert.match(
+      await page.locator("#calendar a").getAttribute("href"),
+      /20280225/,
+    );
     await openMenu("Solutions");
     await page
       .locator("#menu-Solutions a")
@@ -161,6 +170,45 @@ try {
       .locator(".ss-tour-body button[aria-pressed=true]")
       .filter({ hasText: "Bulk listing" })
       .waitFor();
+    await page.getByRole("button", { name: "Play tour" }).click();
+    await page.getByRole("button", { name: "Pause tour" }).click();
+    await page
+      .locator("#seller-guide")
+      .getByText("Resellers", { exact: true })
+      .click();
+    await page
+      .locator("#seller-guide")
+      .getByText("Decide what to restock")
+      .waitFor();
+    await page
+      .locator("#reports")
+      .getByText("Gross sales", { exact: true })
+      .click();
+    assert.match(
+      await page.locator(".ss-bar strong").first().innerText(),
+      /[$]/,
+    );
+    await page.locator("#academy").getByLabel("Previous lesson").click();
+    await page.locator("#academy").getByText("Lesson 4 of 4").waitFor();
+    await page.locator("#updates select").selectOption("fr");
+    await page.getByText("Premiers pas").waitFor();
+    await page.locator(".ss-bar").first().click();
+    await page.locator(".ss-results").waitFor();
+    assert.equal(await page.locator(".ss-results article").count(), 1);
+    await page.locator(".ss-research-tabs").getByText("Ad examples").click();
+    await page.getByText("Click rate", { exact: false }).first().waitFor();
+    await page.goto(origin + "/pricing");
+    await page.getByLabel("Active listings").fill("501");
+    await page.getByText("Pro covers", { exact: false }).waitFor();
+    await page.getByText("Compare subscription limits").click();
+    await page.locator(".ss-comparison table").waitFor();
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await page.goto(origin + "/ebay");
+    await page.locator(".ss-hero").waitFor();
     console.log("Navigation and demo tools passed", width);
   }
   assert.deepEqual(errors, []);

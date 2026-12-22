@@ -1,0 +1,288 @@
+#roas, #updates { scroll-margin-top: 92px; }
+.ss-path,
+.ss-lessons,
+.ss-report-zone,
+.ss-comparison,
+#batch,
+#calendar {
+  scroll-margin-top: 92px;
+}
+.ss-site p.ss-eyebrow,
+.ss-eyebrow {
+  font-weight: 700;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: #5836c2;
+  margin: 0 0 14px;
+}
+.ss-options {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.ss-options button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  min-width: 42px;
+  background: white;
+  border: 1px solid #d9d5eb;
+  border-radius: 30px;
+  padding: 9px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #231947;
+}
+.ss-options button:hover {
+  border-color: #6944ed;
+}
+.ss-options button[aria-pressed="true"] {
+  color: white;
+  background: #241655;
+  border-color: #241655;
+}
+.ss-playback {
+  margin-top: 22px;
+  justify-content: flex-start;
+}
+.ss-path-content,
+.ss-lesson,
+.ss-report-grid {
+  display: grid;
+  align-items: center;
+  gap: clamp(24px, 5vw, 78px);
+  text-align: left;
+}
+.ss-path-content {
+  grid-template-columns: 1fr auto;
+  padding: 34px 40px;
+  margin: 26px auto 0;
+  background: #f5f4ff;
+  border-radius: 20px;
+}
+.ss-path-content .ss-button {
+  font-size: 14px;
+}
+.ss-path h3,
+.ss-report-grid h3,
+.ss-lesson h3,
+.ss-comparison h2 {
+  font-size: clamp(24px, 2.4vw, 34px);
+  letter-spacing: -0.038em;
+  line-height: 1.2;
+  margin: 0 0 12px;
+}
+.ss-path-content p,
+.ss-lesson p,
+.ss-report-grid p,
+.ss-comparison p {
+  color: #504f68;
+  line-height: 1.65;
+}
+.ss-report-grid,
+.ss-lesson {
+  grid-template-columns: 1fr 1fr;
+}
+.ss-report-zone {
+  background: #f8faff;
+}
+.ss-report-grid .ss-options {
+  justify-content: flex-start;
+  margin: 22px 0;
+}
+.ss-report-grid h2 {
+  margin-bottom: 14px;
+}
+.ss-report-grid h3 {
+  font-size: 24px;
+}
+.ss-report-example {
+  padding: clamp(18px, 3vw, 36px);
+  border: 1px solid #e3e0f3;
+  background: white;
+  border-radius: 22px;
+  box-shadow: 0 15px 50px #1410430b;
+}
+.ss-report-example h3 {
+  margin-top: 12px;
+}
+.ss-report-example p {
+  font-size: 13px;
+}
+.ss-bar {
+  display: block;
+  font-size: 14px;
+  margin: 22px 0;
+}
+.ss-bar span {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+.ss-bar i {
+  display: block;
+  background: linear-gradient(95deg, #5b39de, #a899ff);
+  height: 13px;
+  border-radius: 0 10px 10px 0;
+}
+.ss-bar:hover span {
+  text-decoration: underline;
+}
+.ss-lesson {
+  border: 1px solid #e4e0ee;
+  border-radius: 22px;
+  background: white;
+  padding: clamp(19px, 4vw, 46px);
+  margin-bottom: 24px;
+}
+.ss-lesson-list {
+  display: grid;
+  gap: 12px;
+  background: linear-gradient(130deg, #201550, #452995);
+  padding: clamp(18px, 3vw, 34px);
+  border-radius: 16px;
+}
+.ss-lesson .ss-lesson-list p {
+  display: flex;
+  align-items: center;
+  color: white;
+  gap: 10px;
+}
+.ss-lesson-list svg {
+  color: #85ffe2;
+  flex-shrink: 0;
+}
+.ss-lesson span {
+  display: block;
+  font-size: 14px;
+  color: #5735bd;
+  margin-bottom: 20px;
+  font-weight: 600;
+}
+.ss-lessons .ss-options button {
+  padding: 8px;
+}
+.ss-closing {
+  text-align: center;
+  background: linear-gradient(110deg, #18123b, #402792);
+  color: white;
+  padding: 65px 20px;
+}
+.ss-closing h2 {
+  font-size: clamp(29px, 4vw, 48px);
+  line-height: 1.16;
+  letter-spacing: -0.045em;
+}
+.ss-closing p {
+  margin: 16px 0;
+  color: #efedff;
+}
+.ss-closing .ss-button {
+  width: fit-content;
+  margin: 24px auto 0;
+  color: #25194b;
+}
+.ss-comparison {
+  max-width: 780px;
+  margin: 36px auto 24px;
+  background: white;
+  border-radius: 22px;
+  padding: clamp(18px, 3vw, 32px);
+  border: 1px solid #dddcef;
+}
+.ss-comparison input,
+.ss-fields input {
+  padding: 10px;
+  background: white;
+  border: 1px solid #bfbad8;
+  border-radius: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.ss-comparison input {
+  width: 110px;
+  margin: 8px;
+}
+.ss-comparison details {
+  border-top: 1px solid #ded9ee;
+  padding-top: 16px;
+  margin-top: 20px;
+}
+.ss-comparison summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: #5735bd;
+}
+.ss-comparison table {
+  width: 100%;
+  margin: 20px 0;
+  table-layout: fixed;
+  font-size: 14px;
+}
+.ss-comparison th:first-child {
+  width: 40%;
+  text-align: left;
+}
+.ss-comparison td,
+.ss-comparison th {
+  border-bottom: 1px solid #edeaf6;
+  padding: 12px 4px;
+  overflow-wrap: anywhere;
+}
+.ss-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 12px;
+}
+.ss-fields label,
+#batch label {
+  font-size: 14px;
+  min-width: 0;
+}
+.ss-fields input,
+#batch textarea {
+  margin: 8px 0;
+  font-size: 16px;
+}
+.ss-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid #e1def5;
+  padding: 12px 0;
+}
+@media (max-width: 800px) {
+  .ss-path-content,
+  .ss-lesson,
+  .ss-report-grid {
+    grid-template-columns: 1fr;
+  }
+  .ss-path-content {
+    padding: 24px;
+  }
+  .ss-path-content .ss-button {
+    width: fit-content;
+  }
+  .ss-options button {
+    font-size: 13px;
+    padding: 10px 12px;
+  }
+  .ss-comparison table {
+    font-size: 12px;
+  }
+  .ss-lessons .ss-options button {
+    min-width: 35px;
+  }
+  .ss-lessons .ss-options {
+    gap: 4px;
+  }
+}

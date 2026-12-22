@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Check, Package, Search, TrendingUp } from "lucide-react";
 import { track } from "@/lib/analytics";
@@ -116,6 +116,15 @@ export function Tour({ platform, hash }: { platform: Platform; hash: string }) {
       items.findIndex(([id]) => hash === "#" + id),
     ),
   );
+  const [playing, play] = useState(false);
+  useEffect(() => {
+    if (!playing) return;
+    const timer = window.setTimeout(() => {
+      if (selected === items.length - 1) play(false);
+      else select(selected + 1);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [playing, selected, items.length]);
   const active = items[selected];
   return (
     <section id="how" className="ss-section ss-tour">
@@ -133,6 +142,7 @@ export function Tour({ platform, hash }: { platform: Platform; hash: string }) {
               key={id}
               aria-pressed={index === selected}
               onClick={() => {
+                play(false);
                 select(index);
                 track("tool_explored", { platform, id });
               }}
@@ -157,6 +167,23 @@ export function Tour({ platform, hash }: { platform: Platform; hash: string }) {
               {active[4]} →
             </Link>
           )}
+          <div className="ss-options ss-playback">
+            <button
+              onClick={() => {
+                if (!playing && selected === items.length - 1) select(0);
+                play(!playing);
+              }}
+            >
+              {playing
+                ? "Pause tour"
+                : selected === items.length - 1
+                  ? "Replay tour"
+                  : "Play tour"}
+            </button>
+            <span>
+              {selected + 1} / {items.length}
+            </span>
+          </div>
         </article>
       </div>
     </section>

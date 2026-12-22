@@ -4,6 +4,12 @@ import { Link, useLocation } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { SellerVisual, Tour } from "@/components/SellerTour";
+import {
+  SellerPath,
+  MarketReport,
+  GuideCarousel,
+  ClosingOffer,
+} from "@/components/Discovery";
 import SellerDemo from "@/components/SellerDemo";
 import { Interest, PlatformSelector } from "@/components/PlatformSelector";
 import { track } from "@/lib/analytics";
@@ -130,6 +136,7 @@ export default function Index({ platform }: { platform?: Platform }) {
           <span>Explore SellerSuit</span>
           <PlatformSelector active={platform ?? null} />
         </div>
+        <SellerPath key={mode} platform={platform} />
         <Tour key={mode + hash} platform={platform ?? "ebay"} hash={hash} />
         <section id="dashboard" className="ss-sample">
           <h2>
@@ -140,6 +147,8 @@ export default function Index({ platform }: { platform?: Platform }) {
           <p>Switch views to explore an example with sample data.</p>
           <SellerDemo key={mode} platform={platform ?? "ebay"} />
         </section>
+        <MarketReport />
+        <GuideCarousel />
         <section className="ss-section">
           <h2>
             {upcoming
@@ -212,6 +221,7 @@ export default function Index({ platform }: { platform?: Platform }) {
             </Link>
           )}
         </section>
+        <ClosingOffer preview={upcoming} />
       </main>
       <Footer />
     </div>

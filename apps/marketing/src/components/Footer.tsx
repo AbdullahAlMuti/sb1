@@ -1,3 +1,4 @@
+import Updates from "./Updates";
 import { Link, useLocation } from "react-router-dom";
 import { Mail, MapPin, Phone } from "lucide-react";
 import SellerSuitLogo from "@repo/ui/brand/SellerSuitLogo";
@@ -12,6 +13,7 @@ const Footer = () => {
   return (
     <footer className="border-t border-[#eceae6] dark:border-slate-800 py-14 bg-[#faf9f7] dark:bg-slate-950">
       <div className="container px-4 max-w-7xl mx-auto">
+        <Updates />
         <div className="grid gap-10 lg:grid-cols-[1.3fr_2fr]">
           <div className="max-w-md space-y-6">
             <div>

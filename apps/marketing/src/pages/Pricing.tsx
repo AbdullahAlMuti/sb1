@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
+import PlanComparison from "@/components/PlanComparison";
+import { GuideCarousel } from "@/components/Discovery";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { PlatformSelector, Interest } from "@/components/PlatformSelector";
@@ -134,6 +136,7 @@ export default function Pricing() {
                 );
               })}
             </div>
+            <PlanComparison yearly={yearly} />
             <p className="ss-note">
               Each new listing uses one credit. Review the final price at
               checkout. Manage subscriptions in your billing portal.
@@ -141,6 +144,7 @@ export default function Pricing() {
             <Link className="ss-text" to="/contact">
               Questions about plans? Contact us →
             </Link>
+            <GuideCarousel />
             <div className="ss-faq mx-auto mt-14">
               <h2>Billing questions</h2>
               <details>

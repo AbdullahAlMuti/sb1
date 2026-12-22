@@ -499,6 +499,7 @@ export const siteConfig: SiteConfig = {
         bestFor: "Solo sellers scaling to a few hundred listings",
         priceMonthly: 15,
         priceYearly: 144,
+        limits: { listings: 500, orders: 250, aiCredits: 500 },
         seasonalEligible: true,
         features: [
           "500 active listings",
@@ -518,6 +519,7 @@ export const siteConfig: SiteConfig = {
         bestFor: "Full-time resellers and small teams",
         priceMonthly: 49,
         priceYearly: 470.4,
+        limits: { listings: 5000, orders: null, aiCredits: 5000 },
         seasonalEligible: true,
         highlighted: true,
         features: [
@@ -643,6 +645,10 @@ export const siteConfig: SiteConfig = {
         title: "Resources",
         links: [
           { label: "Blog", href: "/blog" },
+          { label: "SellerSuit Academy", href: "/#academy" },
+          { label: "Market reports", href: "/#reports" },
+          { label: "Free tools", href: "/tools" },
+          { label: "Research demo", href: "/research" },
           { label: "eBay Fees Calculator", href: "/resources/ebay-fees-calculator" },
           { label: "Documentation", href: "/documentation" },
           { label: "Troubleshooting", href: "/documentation#troubleshooting" },

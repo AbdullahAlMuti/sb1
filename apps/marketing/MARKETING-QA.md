@@ -29,3 +29,19 @@ The landing test needs Playwright Chromium. It blocks off-site traffic, checks t
 Use the existing marketing analytics provider when configured. Compare `landing_viewed`, `platform_selected`, `preview_selected`, `pricing_viewed` and the existing plan CTA events by platform. Count `interest_email_opened` as a click only. Confirm launch interest from messages actually received. Do not log addresses or email bodies.
 
 Before claiming conversion improvements, ask new sellers to describe the offer after five seconds, find the right plan and explain what they would pay. Record incorrect selections and task completion separately for each platform and device. Use confirmed billing events for paid conversion.
+
+## Public marketing comparison
+
+Reference pages: [ZIK home](https://www.zikanalytics.com/), [eBay](https://www.zikanalytics.com/ebay), [Shopify](https://www.zikanalytics.com/shopify) and [pricing](https://www.zikanalytics.com/pricing). This comparison covers public visitor journeys only.
+
+| ZIK visitor task | SellerSuit before | SellerSuit now and how to verify |
+| --- | --- | --- |
+| Find a solution by experience and platform | Platform pages and feature menu | Choose a seller type in /#seller-guide and follow its suggested next step. Only eBay has checkout. |
+| Watch a guided walkthrough | Manually selected feature previews | Play, pause and replay the product tour. Manual selection should remain available. |
+| Inspect market data and advertising | Searchable example catalog | Switch units to gross sales in /#reports, open a category and switch to Ad examples. Figures are illustrative. |
+| Compare plans against usage | Billing interval and plan cards | On /pricing, try 501 listings, expand the limits table and switch billing intervals. |
+| Try tools before buying | Single-product tools | On /tools, compare multiple margins, check ad returns and export a planning date. |
+| Learn, then take action | Guides and FAQs | Navigate four lessons at /#academy and open the linked exercises. The closing action follows platform availability. |
+| Choose a language and follow updates | Standard footer links | Change the quick guide language at /#updates. Check the RSS link and review an email draft without sending. |
+
+The quick guide is translated, not the entire site. Email requests require a mail client and manual follow-up. Live market feeds, customer endorsements, promotional deadlines and automatic newsletter enrollment require independently verified data or services.

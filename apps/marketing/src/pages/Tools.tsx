@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import SellerLab from "@/components/SellerLab";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { SITE_URL, useSeo } from "@/lib/useSeo";
@@ -101,6 +102,7 @@ export default function Tools() {
             </div>
           </section>
         </div>
+        <SellerLab />
         <div className="ss-actions">
           <Link to="/calculator" className="ss-button">
             Profit calculator →

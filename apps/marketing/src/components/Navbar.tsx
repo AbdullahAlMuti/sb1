@@ -19,6 +19,7 @@ const menus = {
       ["Explore eBay", "/ebay"],
       ["Product research demo", "/research"],
       ["Competitor comparison", "/research?view=sellers"],
+      ["Batch profit scanner", "/tools#batch"],
       ["Listing builder", "/ebay#listings"],
       ["Product sourcing", "/ebay#sourcing"],
       ["Price & profit", "/ebay#margins"],
@@ -28,6 +29,7 @@ const menus = {
     [
       "Shopify preview",
       ["Explore Shopify", "/shopify"],
+      ["Ad examples", "/research?view=ads"],
       ["Store comparison demo", "/research?view=stores"],
       ["Product explorer", "/shopify#research"],
       ["Store research", "/shopify#stores"],
@@ -36,6 +38,7 @@ const menus = {
     [
       "Both platforms",
       ["Bundle preview", "/bundle"],
+      ["Data sources", "/#reports"],
       ["Switch workspaces", "/bundle#workspaces"],
       ["Compare availability", "/pricing?platform=both"],
     ],
@@ -43,6 +46,7 @@ const menus = {
   Solutions: [
     [
       "Start selling",
+      ["Choose a seller path", "/#seller-guide"],
       ["From Amazon to eBay", "/ebay#sourcing"],
       ["From Walmart to eBay", "/ebay#extension"],
       ["Create your first listing", "/how-it-works"],
@@ -58,12 +62,14 @@ const menus = {
       "Plan your next store",
       ["Shopify launch preview", "/shopify"],
       ["Sell on both platforms", "/bundle"],
+      ["Market reports", "/#reports"],
       ["Automation services", "/automation-services"],
     ],
   ],
   Resources: [
     [
       "Learn",
+      ["SellerSuit Academy", "/#academy"],
       ["Seller guides", "/blog"],
       ["Product walkthrough", "/how-it-works"],
       ["Documentation", "/documentation"],
@@ -71,6 +77,8 @@ const menus = {
     ],
     [
       "Free tools",
+      ["ROAS calculator","/tools#roas"],
+      ["Listing calendar", "/tools#calendar"],
       ["Market insights demo", "/research?view=market"],
       ["Title checker", "/tools#title"],
       ["Keyword organizer", "/tools#keywords"],

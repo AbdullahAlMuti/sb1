@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Bookmark, Search } from "lucide-react";
 import Navbar from "@/components/Navbar";
@@ -7,93 +7,37 @@ import { SITE_URL, useSeo } from "@/lib/useSeo";
 import "./selling.css";
 import "./platform-layout.css";
 
-const sample = [
-  {
-    title: "LED camping lantern",
-    seller: "Summit Goods",
-    category: "Outdoors",
-    price: 34.99,
-    sold: 142,
-    cost: 16,
-    shipping: 4,
-    vendor: "Trail Supply",
-  },
-  {
-    title: "Folding camp chair",
-    seller: "Summit Goods",
-    category: "Outdoors",
-    price: 42,
-    sold: 85,
-    cost: 24,
-    shipping: 7,
-    vendor: "Trail Supply",
-  },
-  {
-    title: "Camping lantern set",
-    seller: "North & Pine",
-    category: "Outdoors",
-    price: 48,
-    sold: 94,
-    cost: 26,
-    shipping: 6,
-    vendor: "Camp Co.",
-  },
-  {
-    title: "Steel travel mug",
-    seller: "North & Pine",
-    category: "Kitchen",
-    price: 22,
-    sold: 230,
-    cost: 9,
-    shipping: 4,
-    vendor: "House Supply",
-  },
-  {
-    title: "Rechargeable desk lamp",
-    seller: "Studio Home",
-    category: "Lighting",
-    price: 39,
-    sold: 208,
-    cost: 20,
-    shipping: 5,
-    vendor: "Home Light",
-  },
-  {
-    title: "Glass coffee server",
-    seller: "Studio Home",
-    category: "Kitchen",
-    price: 32,
-    sold: 110,
-    cost: 17,
-    shipping: 5,
-    vendor: "House Supply",
-  },
-];
+import { sample, summarize, usd } from "@/config/demoCatalog";
 const views = {
   products: "Product explorer",
   sellers: "Competitors",
   stores: "Store insights",
   market: "Market insights",
   sourcing: "Suppliers",
+  ads: "Ad examples",
   saved: "Shortlist",
 };
-const usd = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-});
-
 export default function Research() {
   const [params] = useSearchParams();
   const key = params.get("view");
   const view = Object.keys(views).find((v) => v === key) ?? "products";
   const [search, setSearch] = useState(params.get("q") ?? "");
+  useEffect(() => {
+    setSearch(params.get("q") ?? "");
+  }, [params]);
   const [saved, setSaved] = useState<string[]>([]);
   const [sort, setSort] = useState("sold");
   const results = sample
     .filter(
       (p) =>
         (view !== "saved" || saved.includes(p.title)) &&
-        [p.title, p.seller, p.category, p.vendor]
+        [
+          p.title,
+          p.seller,
+          p.category,
+          p.vendor,
+          ...(view === "ads" ? [p.ad.format] : []),
+        ]
           .join(" ")
           .toLowerCase()
           .includes(search.toLowerCase().trim()),
@@ -112,8 +56,7 @@ export default function Research() {
     return {
       name,
       rows,
-      sold: rows.reduce((n, p) => n + p.sold, 0),
-      sales: rows.reduce((n, p) => n + p.price * p.sold, 0),
+      ...summarize(rows),
     };
   });
   if (group && sort === "sold") totals.sort((a, b) => b.sold - a.sold);
@@ -165,6 +108,12 @@ export default function Research() {
             <option value="price">Lowest price</option>
           </select>
         </div>
+        {view === "ads" && (
+          <p className="mb-5 text-sm">
+            Fictional campaigns. Click rate is clicks divided by impressions.
+            Sorting uses the underlying product data.
+          </p>
+        )}
         <div className="ss-results">
           {totals.map(({ name, rows, sold, sales }) => {
             const p = rows[0],
@@ -181,7 +130,23 @@ export default function Research() {
                         : p.seller + " · " + p.category}
                   </p>
                 </div>
-                {view === "sourcing" ? (
+                {view === "ads" ? (
+                  <>
+                    <div>
+                      Ad format<b>{p.ad.format}</b>
+                    </div>
+                    <div>
+                      Impressions
+                      <b>{p.ad.impressions.toLocaleString("en-US")}</b>
+                    </div>
+                    <div>
+                      Click rate
+                      <b>
+                        {((p.ad.clicks / p.ad.impressions) * 100).toFixed(2)}%
+                      </b>
+                    </div>
+                  </>
+                ) : view === "sourcing" ? (
                   <>
                     <div>
                       Unit cost<b>{usd.format(p.cost)}</b>
