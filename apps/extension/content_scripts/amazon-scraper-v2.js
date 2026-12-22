@@ -165,8 +165,8 @@
 
   /** Clean one spec key/value pair; returns null when it is junk. */
   function _cleanSpecPair(key, val) {
-    const k = String(key || '').replace(/[‎‏]/g, '').replace(/\s+/g, ' ').replace(/\s*:\s*$/, '').trim();
-    const v = String(val || '').replace(/[‎‏]/g, '').replace(/\s+/g, ' ').trim();
+    const k = String(key || '').replace(/[\u200e\u200f]/g, '').replace(/\s+/g, ' ').replace(/\s*:\s*$/, '').trim();
+    const v = String(val || '').replace(/[\u200e\u200f]/g, '').replace(/\s+/g, ' ').trim();
     if (!k || !v) return null;
     const JUNK = /^(customer reviews|best sellers rank|asin|date first available)$/i;
     if (JUNK.test(k)) return null;
