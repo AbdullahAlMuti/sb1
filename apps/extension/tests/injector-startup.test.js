@@ -13,8 +13,14 @@ const SITES = [
     file: 'content_scripts/amazon_injector.js',
     origin: 'https://www.amazon.com',
     product: '/dp/B000TEST01',
-    readySelector: '#dp-container',
     extractor: 'AmazonImageExtractor',
+  },
+  {
+    name: 'Walmart',
+    file: 'content_scripts/walmart_injector.js',
+    origin: 'https://www.walmart.com',
+    product: '/ip/test/12345',
+    extractor: 'WalmartImageExtractor',
   },
 ];
 
