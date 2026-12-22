@@ -6,10 +6,14 @@ window.SSAliExpressScraper = (() => {
 
   const PRODUCT_PATH_RE = /\/item\/(\d+)(?:\.html)?/i;
 
+  // ─── Text, URL and price helpers ───────────────────────────────────────────
+
+  /** Any value as one line of trimmed text; null and undefined become ''. */
   function text(value) {
     return String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
   }
 
+  /** Non-empty strings, each kept once, in their original order. */
   function uniq(list) {
     return Array.from(new Set((list || []).filter((item) => typeof item === 'string' && item.trim())));
   }
@@ -26,12 +30,14 @@ window.SSAliExpressScraper = (() => {
     }
   }
 
+  /** Drops the size suffix (such as _220x220.jpg) so the CDN returns the full image. */
   function highResImage(url) {
     return absoluteUrl(url)
       .replace(/_(\d+x\d+|[0-9]+x[0-9]+q[0-9]+)\.(jpg|jpeg|png|webp)$/i, '.$2')
       .replace(/_(\d+x\d+)\.(jpg|jpeg|png|webp)\?.*$/i, '.$2');
   }
 
+  /** Product ID from /item/<id>.html, or from the query string on other page types. */
   function productIdFromUrl(url) {
     try {
       const parsed = new URL(url || window.location.href);
@@ -43,6 +49,7 @@ window.SSAliExpressScraper = (() => {
     }
   }
 
+  /** Number from a price string, a number, or one of AliExpress's price objects. */
   function cleanPrice(value) {
     if (value == null || value === '') return null;
     if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -71,6 +78,8 @@ window.SSAliExpressScraper = (() => {
     );
   }
 
+  // ─── Data embedded in the page's scripts ───────────────────────────────────
+
   function parseJsonText(raw) {
     const value = text(raw);
     if (!value) return null;
@@ -81,6 +90,10 @@ window.SSAliExpressScraper = (() => {
     }
   }
 
+  /**
+   * Returns the first {...} block after `marker`, ignoring braces inside strings.
+   * The page assigns its data inside ordinary scripts, so it cannot be parsed whole.
+   */
   function readBalancedObject(scriptText, marker) {
     const start = scriptText.indexOf(marker);
     if (start < 0) return null;
@@ -91,24 +104,24 @@ window.SSAliExpressScraper = (() => {
     let quote = '';
     let escaped = false;
     for (let i = open; i < scriptText.length; i++) {
-      const ch = scriptText[i];
+      const char = scriptText[i];
       if (inString) {
         if (escaped) {
           escaped = false;
-        } else if (ch === '\\') {
+        } else if (char === '\\') {
           escaped = true;
-        } else if (ch === quote) {
+        } else if (char === quote) {
           inString = false;
         }
         continue;
       }
-      if (ch === '"' || ch === "'") {
+      if (char === '"' || char === "'") {
         inString = true;
-        quote = ch;
+        quote = char;
         continue;
       }
-      if (ch === '{') depth++;
-      if (ch === '}') depth--;
+      if (char === '{') depth++;
+      if (char === '}') depth--;
       if (depth === 0) {
         return scriptText.slice(open, i + 1);
       }
@@ -116,6 +129,7 @@ window.SSAliExpressScraper = (() => {
     return null;
   }
 
+  /** Every JSON object found in the page's scripts. */
   function collectJsonObjects(doc) {
     const out = [];
     const scripts = Array.from(doc.querySelectorAll ? doc.querySelectorAll('script') : []);
@@ -135,6 +149,7 @@ window.SSAliExpressScraper = (() => {
     return out;
   }
 
+  /** Depth-first search: returns the first value for which `visitor` gives a result. */
   function walk(root, visitor, seen = new Set()) {
     if (!root || typeof root !== 'object' || seen.has(root)) return undefined;
     seen.add(root);
@@ -154,6 +169,7 @@ window.SSAliExpressScraper = (() => {
     return undefined;
   }
 
+  /** First object stored under any of `names`. Names differ between page versions. */
   function findComponent(objects, names) {
     for (const object of objects) {
       const found = walk(object, (node) => {
@@ -167,6 +183,7 @@ window.SSAliExpressScraper = (() => {
     return null;
   }
 
+  /** First non-empty value stored under any of `keys`. */
   function findFirstValue(objects, keys) {
     for (const object of objects) {
       const found = walk(object, (node) => {
@@ -179,6 +196,8 @@ window.SSAliExpressScraper = (() => {
     }
     return null;
   }
+
+  // ─── Reading the page itself ───────────────────────────────────────────────
 
   function meta(doc, selectors) {
     for (const selector of selectors) {
@@ -198,6 +217,9 @@ window.SSAliExpressScraper = (() => {
     return '';
   }
 
+  // ─── Product fields ────────────────────────────────────────────────────────
+
+  /** The schema.org Product entry, if the page has one. */
   function extractLdProduct(objects) {
     const candidates = [];
     const push = (item) => {
@@ -241,9 +263,9 @@ window.SSAliExpressScraper = (() => {
     const specsComponent = findComponent(objects, ['specsModule', 'specsComponent', 'productPropComponent']);
     const source = specsComponent || findFirstValue(objects, ['productProperties', 'props', 'properties']);
     const addPair = (key, value) => {
-      const k = text(key);
-      const v = text(value);
-      if (k && v && k.length < 80 && v.length < 500) specs[k] = v;
+      const cleanKey = text(key);
+      const cleanValue = text(value);
+      if (cleanKey && cleanValue && cleanKey.length < 80 && cleanValue.length < 500) specs[cleanKey] = cleanValue;
     };
     const rows = Array.isArray(source)
       ? source
@@ -273,6 +295,9 @@ window.SSAliExpressScraper = (() => {
     return specs;
   }
 
+  // ─── Variants ──────────────────────────────────────────────────────────────
+
+  /** Price of one SKU, preferring the price the buyer pays over the list price. */
   function skuAmount(sku) {
     const val = sku.skuVal || sku;
     return (
@@ -284,6 +309,7 @@ window.SSAliExpressScraper = (() => {
     );
   }
 
+  /** Stock of one SKU; 1 when the page does not say. */
   function skuQuantity(sku) {
     const val = sku.skuVal || sku;
     const raw = val.availQuantity ?? val.inventory ?? val.stock ?? sku.quantity;
@@ -291,10 +317,12 @@ window.SSAliExpressScraper = (() => {
     return Number.isFinite(parsed) ? parsed : 1;
   }
 
+  /** One row per SKU, or a single "selected only" row when no SKU data is found. */
   function extractVariants(objects, product) {
     const skuComponent = findComponent(objects, ['skuComponent', 'skuModule', 'skuInfo']);
     const props = skuComponent?.productSKUPropertyList || skuComponent?.skuProps || [];
     const prices = skuComponent?.skuPriceList || skuComponent?.skuList || skuComponent?.skuPaths || [];
+    // "propertyId:valueId" -> option label, value and image.
     const lookup = new Map();
 
     props.forEach((prop) => {
@@ -359,6 +387,9 @@ window.SSAliExpressScraper = (() => {
     ];
   }
 
+  // ─── Whole product ─────────────────────────────────────────────────────────
+
+  /** Builds the product from embedded data first, then meta tags, then visible text. */
   function extractProductDocument(doc = document, url = window.location.href) {
     const sourceId = productIdFromUrl(url);
     if (!sourceId) throw new Error('Not an AliExpress product page');
@@ -434,6 +465,7 @@ window.SSAliExpressScraper = (() => {
     return product;
   }
 
+  /** The product with only its first variant. */
   async function scrapeSingleProduct() {
     const product = extractProductDocument(document, window.location.href);
     product.variants = product.variants.slice(0, 1);
