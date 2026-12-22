@@ -7,95 +7,99 @@
 
   // ─── JSON repair (matches SuperDS F + R functions) ────────────────────────────
 
+  /** Escapes quotes that sit inside a string; a quote closes only before , ] } or a key's colon. */
   function _fixQuotes(raw) {
     let out = '', inStr = false, prevBackslash = false;
     for (let i = 0; i < raw.length; i++) {
-      const ch = raw[i];
-      if (ch === '\\') { out += ch; prevBackslash = !prevBackslash; continue; }
-      if (ch === '"' && !prevBackslash) {
-        if (!inStr) { inStr = true; out += ch; }
+      const char = raw[i];
+      if (char === '\\') { out += char; prevBackslash = !prevBackslash; continue; }
+      if (char === '"' && !prevBackslash) {
+        if (!inStr) { inStr = true; out += char; }
         else {
           let j = i + 1;
           while (j < raw.length && /\s/.test(raw[j])) j++;
           const next = raw[j];
           let closes = next === undefined || next === ',' || next === ']' || next === '}';
           if (!closes && next === ':') {
-            let k = j + 1;
-            while (k < raw.length && /\s/.test(raw[k])) k++;
-            const ac = raw[k];
-            closes = ac === '"' || ac === '{' || ac === '[' || ac === 't' || ac === 'f' ||
-              ac === 'n' || ac === '-' || ac === undefined || (ac >= '0' && ac <= '9');
+            let afterColon = j + 1;
+            while (afterColon < raw.length && /\s/.test(raw[afterColon])) afterColon++;
+            const nextValueStart = raw[afterColon];
+            closes = nextValueStart === '"' || nextValueStart === '{' || nextValueStart === '[' || nextValueStart === 't' || nextValueStart === 'f' ||
+              nextValueStart === 'n' || nextValueStart === '-' || nextValueStart === undefined || (nextValueStart >= '0' && nextValueStart <= '9');
           }
-          if (closes) { inStr = false; out += ch; } else { out += '\\"'; }
+          if (closes) { inStr = false; out += char; } else { out += '\\"'; }
         }
         prevBackslash = false; continue;
       }
-      out += ch; prevBackslash = false;
+      out += char; prevBackslash = false;
     }
     return out;
   }
 
-  function _isUnescaped(s, p) {
-    if (s[p] !== '"') return false;
-    let n = 0, i = p - 1;
-    while (i >= 0 && s[i] === '\\') { n++; i--; }
-    return n % 2 === 0;
+  /** True when the quote at `pos` has an even number of backslashes before it. */
+  function _isUnescaped(str, pos) {
+    if (str[pos] !== '"') return false;
+    let backslashes = 0, i = pos - 1;
+    while (i >= 0 && str[i] === '\\') { backslashes++; i--; }
+    return backslashes % 2 === 0;
   }
 
+  /** Parses JSON; on failure escapes the quote before the reported position and tries again. */
   function _robustParse(raw, maxTries = 30) {
-    let s = raw, lastPos = -1;
+    let json = raw, lastPos = -1;
     for (let attempt = 0; attempt < maxTries; attempt++) {
-      try { return JSON.parse(s); } catch (e) {
-        const m = e.message && e.message.match(/position (\d+)/);
-        if (!m) throw e;
-        const pos = parseInt(m[1]);
+      try { return JSON.parse(json); } catch (e) {
+        const positionMatch = e.message && e.message.match(/position (\d+)/);
+        if (!positionMatch) throw e;
+        const pos = parseInt(positionMatch[1]);
         if (pos === lastPos) throw e;
         lastPos = pos;
-        let p = pos - 1;
-        while (p >= 0 && !_isUnescaped(s, p)) p--;
-        if (p < 0) throw e;
-        s = s.substring(0, p) + '\\"' + s.substring(p + 1);
+        let quotePos = pos - 1;
+        while (quotePos >= 0 && !_isUnescaped(json, quotePos)) quotePos--;
+        if (quotePos < 0) throw e;
+        json = json.substring(0, quotePos) + '\\"' + json.substring(quotePos + 1);
       }
     }
     throw new Error('Could not repair JSON');
   }
 
+  /** Removes "key": value pairs whose value is not nested. */
   function _removeKey(json, key) {
-    const re = new RegExp(`\\s*"${key}"\\s*:\\s*[^,}]+(?:,|\\s*)?`, 'g');
-    return json.replace(re, '').replace(/,\s*}/g, '}').replace(/,\s*]/g, ']');
+    const pairPattern = new RegExp(`\\s*"${key}"\\s*:\\s*[^,}]+(?:,|\\s*)?`, 'g');
+    return json.replace(pairPattern, '').replace(/,\s*}/g, '}').replace(/,\s*]/g, ']');
   }
 
-  function _balanceBraces(s) {
+  function _balanceBraces(json) {
     let open = 0, close = 0;
-    for (const c of s) { if (c === '{') open++; if (c === '}') close++; }
-    if (open > close) s += '}'.repeat(open - close);
-    return s;
+    for (const char of json) { if (char === '{') open++; if (char === '}') close++; }
+    if (open > close) json += '}'.repeat(open - close);
+    return json;
   }
 
   /** Full pre-parse cleanup — matches SuperDS normalization pipeline exactly. */
   function _prepareJson(raw) {
-    let s = raw;
-    s = s.replace(/\/\/\/\/\/[\s\S]*?\/\/\/\/\//g, '');
-    s = s.replaceAll('"', "'").replaceAll("'", '"');
-    s = s.replace(/,\s*\/\s*/g, ',');
-    s = s.replace(/A\.\$\.(?:parseJSON|parse)\([\s\S]*?\)/g, '""');
-    s = s.replaceAll('Date.now()', '0');
-    s = s.replaceAll('Raw Data', '"Raw Data"');
-    s = s.replace(/\r?\n/g, '');
-    s = _removeKey(s, 'ajaxUrlParams');
-    s = s.replace(/,\s*]/g, ']').replace(/,\s*}/g, '}');
-    s = _removeKey(s, 'ajaxUrlParams'); // second pass after trailing comma cleanup
-    s = _fixQuotes(s);
-    s = s.trim();
-    s = s.replace(/\/\/\/\/\/[\s\S]*?\/\/\/\/\//g, '');
-    s = s.replace(/(['"])?([a-zA-Z0-9_]+)\1\s*:/g, '"$2":');
-    s = s.replace(/"{2}https":\/\//g, '"https://');
-    s = s.replace(/"{2}(\d{2})":(\d{2})"/g, '"$1:$2"');
-    s = s.replace(/""([^"]+_[^"]+)"/g, '"$1');
-    s = s.replace('"Your current selection "is": "', '""');
-    s = s.replace(/\("([^"]+)":/g, '($1:');
-    s = _balanceBraces(s);
-    return s;
+    let json = raw;
+    json = json.replace(/\/\/\/\/\/[\s\S]*?\/\/\/\/\//g, '');
+    json = json.replaceAll('"', "'").replaceAll("'", '"');
+    json = json.replace(/,\s*\/\s*/g, ',');
+    json = json.replace(/A\.\$\.(?:parseJSON|parse)\([\s\S]*?\)/g, '""');
+    json = json.replaceAll('Date.now()', '0');
+    json = json.replaceAll('Raw Data', '"Raw Data"');
+    json = json.replace(/\r?\n/g, '');
+    json = _removeKey(json, 'ajaxUrlParams');
+    json = json.replace(/,\s*]/g, ']').replace(/,\s*}/g, '}');
+    json = _removeKey(json, 'ajaxUrlParams'); // second pass after trailing comma cleanup
+    json = _fixQuotes(json);
+    json = json.trim();
+    json = json.replace(/\/\/\/\/\/[\s\S]*?\/\/\/\/\//g, '');
+    json = json.replace(/(['"])?([a-zA-Z0-9_]+)\1\s*:/g, '"$2":');
+    json = json.replace(/"{2}https":\/\//g, '"https://');
+    json = json.replace(/"{2}(\d{2})":(\d{2})"/g, '"$1:$2"');
+    json = json.replace(/""([^"]+_[^"]+)"/g, '"$1');
+    json = json.replace('"Your current selection "is": "', '""');
+    json = json.replace(/\("([^"]+)":/g, '($1:');
+    json = _balanceBraces(json);
+    return json;
   }
 
   function _parseWindowJson(raw) {
@@ -127,10 +131,10 @@
       PATTERNS.forEach((pat, idx) => {
         if (found[idx]) return;
         if (pat.sig && !txt.includes(pat.sig)) return;
-        const m = txt.match(pat.re);
-        if (!m) return;
+        const match = txt.match(pat.re);
+        if (!match) return;
         // jQuery.parseJSON patterns capture in group 2; others in group 1
-        const raw = m[2] !== undefined ? m[2] : m[1];
+        const raw = match[2] !== undefined ? match[2] : match[1];
         if (!raw) return;
         try { found[idx] = _parseWindowJson(raw); } catch (_) {}
       });
@@ -147,12 +151,12 @@
 
   function waitForMessage(key, timeoutMs = 1500) {
     return new Promise((resolve, reject) => {
-      const handler = ev => {
-        const d = ev.data;
-        if (d && d.for === key) {
+      const handler = event => {
+        const message = event.data;
+        if (message && message.for === key) {
           clearTimeout(timer);
           window.removeEventListener('message', handler);
-          resolve(d.data);
+          resolve(message.data);
         }
       };
       const timer = setTimeout(() => {
@@ -169,9 +173,9 @@
 
   function _cleanPriceText(str) {
     if (!str) return null;
-    let decoded = str.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-    decoded = decoded.replace(/&#x([0-9a-fA-F]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
-                     .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(parseInt(d, 10)));
+    let decoded = str.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    decoded = decoded.replace(/&#x([0-9a-fA-F]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+                     .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)));
     const currencyRegex = /(A\$|C\$|R\$|\$|£|€|¥|₹)\s*(\d[\d.,\s]*\d|\d)|(\d[\d.,\s]*\d|\d)\s*(A\$|C\$|R\$|\$|£|€|¥|₹)/;
     const match = decoded.match(currencyRegex);
     if (match) {
@@ -227,9 +231,9 @@
     try {
       const el = document.querySelector('.twister-plus-buying-options-price-data');
       if (!el || !el.textContent) return null;
-      const g = JSON.parse(el.textContent)?.desktop_buybox_group_1;
-      if (!Array.isArray(g)) return null;
-      return g.find(e => e && e.asin && e.asin.toUpperCase() === String(asin).toUpperCase()) || null;
+      const offers = JSON.parse(el.textContent)?.desktop_buybox_group_1;
+      if (!Array.isArray(offers)) return null;
+      return offers.find(entry => entry && entry.asin && entry.asin.toUpperCase() === String(asin).toUpperCase()) || null;
     } catch (_) { return null; }
   }
 
@@ -237,14 +241,14 @@
     const el = document.querySelector('.twister-plus-buying-options-price-data');
     if (el && el.textContent) {
       try {
-        const p = JSON.parse(el.textContent);
-        const g = p && p.desktop_buybox_group_1;
-        if (g && g.length > 0) {
+        const priceData = JSON.parse(el.textContent);
+        const offers = priceData && priceData.desktop_buybox_group_1;
+        if (offers && offers.length > 0) {
           if (targetAsin) {
-            const hit = g.find(e => e && e.asin && e.asin.toUpperCase() === String(targetAsin).toUpperCase());
+            const hit = offers.find(entry => entry && entry.asin && entry.asin.toUpperCase() === String(targetAsin).toUpperCase());
             if (hit) return hit;
           }
-          return g[0];
+          return offers[0];
         }
       } catch (_) {}
     }
@@ -283,6 +287,7 @@
     return null;
   }
 
+  /** Largest quantity the page offers, used as the stock estimate; 1 when there is no picker. */
   function getQuantityFromDom() {
     const sel = document.querySelector('select[name="quantity"]');
     if (!sel) return 1;
@@ -291,9 +296,10 @@
     return parseInt(opts[opts.length - 1].value) || 1;
   }
 
+  /** Short fingerprint of the visible price, used to notice when it changes. */
   function buyboxSignature() {
-    const bb = getBuyboxFromDom();
-    return bb ? `${bb.priceAmount}|${bb.currencySymbol || ''}` : '';
+    const buybox = getBuyboxFromDom();
+    return buybox ? `${buybox.priceAmount}|${buybox.currencySymbol || ''}` : '';
   }
 
   // Amazon swaps the buybox via AJAX after a twister click — the hidden ASIN
@@ -306,9 +312,9 @@
       '#corePrice_feature_div, #corePriceDisplay_desktop_feature_div, #apex_desktop, #ppd'
     ) || document.body;
     let mutated = false;
-    const mo = new MutationObserver(() => { mutated = true; });
+    const priceObserver = new MutationObserver(() => { mutated = true; });
     try {
-      mo.observe(priceRoot, { subtree: true, childList: true, characterData: true });
+      priceObserver.observe(priceRoot, { subtree: true, childList: true, characterData: true });
     } catch (_) {}
     const start = Date.now();
     let last = buyboxSignature();
@@ -325,17 +331,17 @@
         last = sig;
       }
     }
-    mo.disconnect();
+    priceObserver.disconnect();
   }
 
   // A bare "$" is ambiguous (amazon.ca / amazon.com.au print CAD / AUD with
   // it), so the storefront host decides. Mirrors amazon-scraper-v2.js.
   function currencyForHost(host) {
-    const h = String(host || '').toLowerCase();
-    if (/(^|\.)amazon\.ca$/.test(h)) return 'CAD';
-    if (/(^|\.)amazon\.com\.au$/.test(h)) return 'AUD';
-    if (/(^|\.)amazon\.co\.uk$/.test(h)) return 'GBP';
-    if (/(^|\.)amazon\.de$/.test(h)) return 'EUR';
+    const hostname = String(host || '').toLowerCase();
+    if (/(^|\.)amazon\.ca$/.test(hostname)) return 'CAD';
+    if (/(^|\.)amazon\.com\.au$/.test(hostname)) return 'AUD';
+    if (/(^|\.)amazon\.co\.uk$/.test(hostname)) return 'GBP';
+    if (/(^|\.)amazon\.de$/.test(hostname)) return 'EUR';
     return 'USD';
   }
 
@@ -364,8 +370,8 @@
 
   // Product-level price/currency/quantity: from a variant whose price was read.
   function baseFromVariants(variants) {
-    const priced = (variants || []).filter(v => v && v.priceVerified !== false && v.price > 0);
-    const selected = priced.find(v => v.quantity > 0) || priced[0];
+    const priced = (variants || []).filter(variant => variant && variant.priceVerified !== false && variant.price > 0);
+    const selected = priced.find(variant => variant.quantity > 0) || priced[0];
     if (!selected) return { price: 0, currency: resolveCurrency(''), quantity: 0 };
     return { price: selected.price, currency: resolveCurrency(selected.currency), quantity: selected.quantity };
   }
@@ -383,56 +389,56 @@
       /^en stock/, /^solo quedan? \d+ en stock/,
       /^op voorraad/, /^nog maar \d+ op voorraad/,
       /^il ne reste plus que \d+/, /^disponibilit/,
-    ].some(p => p.test(txt));
+    ].some(pattern => pattern.test(txt));
   }
 
   // ─── Text decode ───────────────────────────────────────────────────────────────
 
-  function decodeText(s) {
-    if (!s) return '';
+  function decodeText(str) {
+    if (!str) return '';
     const ents = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&#39;': "'", '&nbsp;': ' ' };
-    let out = s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-    out = out.replace(/&#x([0-9a-fA-F]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
-    out = out.replace(/&#(\d+);/g, (_, d) => String.fromCharCode(parseInt(d, 10)));
-    out = out.replace(/&(?:#(?:x[0-9a-fA-F]+|\d+)|[a-zA-Z]+);/gi, m => ents[m.toLowerCase()] ?? m);
+    let out = str.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    out = out.replace(/&#x([0-9a-fA-F]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    out = out.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)));
+    out = out.replace(/&(?:#(?:x[0-9a-fA-F]+|\d+)|[a-zA-Z]+);/gi, entity => ents[entity.toLowerCase()] ?? entity);
     return out;
   }
 
   function normalizeBrandText(text) {
-    const t = decodeText(String(text || ''))
+    const brand = decodeText(String(text || ''))
       .replace(/\s+/g, ' ')
       .replace(/^Brand\s*:\s*/i, '')
       .replace(/^Visit\s+the\s+/i, '')
       .replace(/^Shop\s+the\s+/i, '')
       .replace(/\s+Store$/i, '')
       .trim();
-    return /^(store|brand)$/i.test(t) ? '' : t;
+    return /^(store|brand)$/i.test(brand) ? '' : brand;
   }
 
   // ─── getVariations — two-phase, matches SuperDS exactly ───────────────────────
 
   async function getVariations(windowData, minQty, allowLowQty) {
-    const { variationData: t, jqueryData: p } = windowData;
+    const { variationData: twister, jqueryData: pageData } = windowData;
     minQty = minQty || 0;
 
     // ── Invert dimensionToAsinMap if needed ────────────────────────────────────
-    if (t && !t.asinToDimensionIndexMap && t.dimensionToAsinMap) {
-      t.asinToDimensionIndexMap = {};
-      Object.keys(t.dimensionToAsinMap).forEach(dimKey => {
-        t.asinToDimensionIndexMap[t.dimensionToAsinMap[dimKey]] = dimKey.split('_').map(Number);
+    if (twister && !twister.asinToDimensionIndexMap && twister.dimensionToAsinMap) {
+      twister.asinToDimensionIndexMap = {};
+      Object.keys(twister.dimensionToAsinMap).forEach(dimKey => {
+        twister.asinToDimensionIndexMap[twister.dimensionToAsinMap[dimKey]] = dimKey.split('_').map(Number);
       });
     }
 
     // ── Single-variant (no variation data or only 1 ASIN) ─────────────────────
-    if (!(t && Object.keys(t.asinToDimensionIndexMap || {}).length > 1)) {
-      const bb = getBuyboxFromDom();
+    if (!(twister && Object.keys(twister.asinToDimensionIndexMap || {}).length > 1)) {
+      const buybox = getBuyboxFromDom();
       const qty = getQuantityFromDom() || 0;
-      if (!bb) throw new Error('Cannot find buybox');
+      if (!buybox) throw new Error('Cannot find buybox');
       return [{
         attrs: {},
-        price: bb.priceAmount,
+        price: buybox.priceAmount,
         priceVerified: true,
-        currency: resolveCurrency(bb.currencySymbol),
+        currency: resolveCurrency(buybox.currencySymbol),
         quantity: qty,
         imgProp: undefined,
         img: undefined
@@ -440,29 +446,29 @@
     }
 
     const results = [];
-    const dimLabels = t.dimensions.map(d => t.variationDisplayLabels[d] || d);
+    const dimLabels = twister.dimensions.map(dim => twister.variationDisplayLabels[dim] || dim);
 
     // ── Build option lists per variation container ─────────────────────────────
-    // Matches SuperDS: o[l] = ["#option-data-a-id", ..., liElement, ...]
+    // optionsByContainer[n] = ["#option-data-a-id", ..., liElement, ...]
     const varContainers = Array.from(document.querySelectorAll('div[id*="variation_"]'));
-    const o = [];  // option list per dim index
-    const s = {};  // inline-twister dim-key remapping: containerIdx → dimensionKey
+    const optionsByContainer = [];  // option list per dim index
+    const dimKeyByContainer = {};  // inline-twister dim-key remapping: container index → dimension key
 
-    varContainers.forEach((container, l) => {
+    varContainers.forEach((container, containerIdx) => {
       // Select options → ID selectors; then li elements
       const selectOpts = Array.from(container.querySelectorAll('option'))
         .filter(opt => !(opt.getAttribute('data-a-id') || '').includes('-1'))
         .map(opt => '#' + opt.getAttribute('data-a-id'));
       const liEls = Array.from(container.querySelectorAll('li'));
-      o[l] = [...selectOpts, ...liEls];
+      optionsByContainer[containerIdx] = [...selectOpts, ...liEls];
     });
 
     // Fill missing containers from inline-twister-expander-content
-    document.querySelectorAll('div[id*="inline-twister-expander-content"]').forEach((el, l) => {
-      if (!o[l]) {
-        o[l] = Array.from(el.querySelectorAll('li'));
+    document.querySelectorAll('div[id*="inline-twister-expander-content"]').forEach((el, containerIdx) => {
+      if (!optionsByContainer[containerIdx]) {
+        optionsByContainer[containerIdx] = Array.from(el.querySelectorAll('li'));
         const suffix = el.id.replace('inline-twister-expander-content-', '');
-        if (suffix) s[l] = suffix;
+        if (suffix) dimKeyByContainer[containerIdx] = suffix;
       }
     });
 
@@ -470,20 +476,21 @@
     const originalAsin = document.querySelector('input#asin, input#ASIN')?.value ||
       window.location.pathname.match(/\/(?:dp|gp\/aw\/d)\/([A-Z0-9]{10})/)?.[1] || '';
 
+    /** Clicks the option for each dimension so the page switches to this ASIN. */
     async function selectVariant(asin) {
-      const dimIndices = t.asinToDimensionIndexMap[asin];
+      const dimIndices = twister.asinToDimensionIndexMap[asin];
       if (!dimIndices) return;
-      for (let h = 0; h < dimIndices.length; h++) {
+      for (let containerIdx = 0; containerIdx < dimIndices.length; containerIdx++) {
         try {
-          const remappedDimKey = s[h];
-          const D = remappedDimKey ? t.dimensions.findIndex(d => d === remappedDimKey) : -1;
-          if (D < 0 && o[h] === undefined) continue;
-          const optIdx = dimIndices[D >= 0 ? D : h];
-          const optionsForDim = o[h];
+          const remappedDimKey = dimKeyByContainer[containerIdx];
+          const remappedDimIdx = remappedDimKey ? twister.dimensions.findIndex(dim => dim === remappedDimKey) : -1;
+          if (remappedDimIdx < 0 && optionsByContainer[containerIdx] === undefined) continue;
+          const optIdx = dimIndices[remappedDimIdx >= 0 ? remappedDimIdx : containerIdx];
+          const optionsForDim = optionsByContainer[containerIdx];
           if (!optionsForDim) continue;
           const optEntry = optionsForDim[optIdx];
           if (!optEntry) continue;
-          const container = varContainers[h];
+          const container = varContainers[containerIdx];
 
           if (typeof optEntry === 'string') {
             const hasDropdown = container && container.querySelectorAll('option').length > 0;
@@ -513,11 +520,11 @@
       }
     }
 
-    const colorImages = p.colorImages || {};
-    const dims = t.dimensions;
-    const visualDimIndices = (p.visualDimensions || [])
-      .map(v => dims.findIndex(d => d === v))
-      .filter(i => i >= 0);
+    const colorImages = pageData.colorImages || {};
+    const dims = twister.dimensions;
+    const visualDimIndices = (pageData.visualDimensions || [])
+      .map(visualDim => dims.findIndex(dim => dim === visualDim))
+      .filter(dimIdx => dimIdx >= 0);
 
     // Inline-twister pages have NO div[id*="variation_"] containers and their
     // swatch clicks NAVIGATE to the sibling's /dp/ page, which would destroy
@@ -525,7 +532,7 @@
     const canClick = varContainers.length > 0;
     if (!canClick) console.log('[SS Scraper] inline twister page — skipping variant clicks (navigation risk)');
 
-    for (const asin in t.dimensionValuesDisplayData) {
+    for (const asin in twister.dimensionValuesDisplayData) {
       try {
         let priced = variantPrice({ matched: false, hit: null });
         let quantity = 0;
@@ -563,18 +570,18 @@
         const { price, currency, priceVerified } = priced;
 
         // Build attrs: { "Color": { productName: "Red" }, "Size": { productName: "Large" } }
-        const displayData = t.dimensionValuesDisplayData[asin];
+        const displayData = twister.dimensionValuesDisplayData[asin];
         const attrs = {};
         if (Array.isArray(displayData)) {
-          displayData.forEach((val, i) => {
-            if (dimLabels[i]) attrs[dimLabels[i]] = { productName: val };
+          displayData.forEach((val, dimIdx) => {
+            if (dimLabels[dimIdx]) attrs[dimLabels[dimIdx]] = { productName: val };
           });
         }
 
         // Build color key for image lookup — same as SuperDS
         let colorKey = '';
-        visualDimIndices.forEach(vi => {
-          const label = dimLabels[vi];
+        visualDimIndices.forEach(dimIdx => {
+          const label = dimLabels[dimIdx];
           const attrVal = label && attrs[label];
           if (attrVal) colorKey += attrVal.productName + ' ';
         });
@@ -583,17 +590,17 @@
         let img, imgProp;
         // Case-insensitive colorImages lookup — Amazon keys vary in casing (e.g. "BLACK" vs "Black")
         const colorImagesLower = Object.fromEntries(
-          Object.entries(colorImages).map(([k, v]) => [k.toLowerCase(), v])
+          Object.entries(colorImages).map(([color, colorSet]) => [color.toLowerCase(), colorSet])
         );
         const ciKey = colorImagesLower[colorKey.toLowerCase()]
           ? colorKey.toLowerCase()
-          : Object.keys(colorImagesLower).find(k =>
-              k.startsWith(colorKey.split(' ')[0].toLowerCase()) ||
-              colorKey.toLowerCase().startsWith(k.split(' ')[0])
+          : Object.keys(colorImagesLower).find(color =>
+              color.startsWith(colorKey.split(' ')[0].toLowerCase()) ||
+              colorKey.toLowerCase().startsWith(color.split(' ')[0])
             );
         if (ciKey && colorImagesLower[ciKey]) {
-          const ci = colorImagesLower[ciKey][0];
-          img = ci && (ci.hiRes || ci.large || ci.thumb || null);
+          const firstImage = colorImagesLower[ciKey][0];
+          img = firstImage && (firstImage.hiRes || firstImage.large || firstImage.thumb || null);
           imgProp = dimLabels[visualDimIndices[visualDimIndices.length - 1]];
         }
 
@@ -612,7 +619,7 @@
     }
 
     // Filter by minQty (SuperDS: only include variants where quantity >= minQty)
-    const qualified = results.filter(v => (v.quantity || 0) >= minQty);
+    const qualified = results.filter(variant => (variant.quantity || 0) >= minQty);
     if (qualified.length === 0) {
       if (results.length > 0) {
         if (allowLowQty) return results;
@@ -626,22 +633,22 @@
   // ─── Images ───────────────────────────────────────────────────────────────────
 
   function getImages(windowData) {
-    const { imageData, jqueryData: p } = windowData;
+    const { imageData, jqueryData: pageData } = windowData;
     const seen = new Set();
     const images = [];
 
     function push(url) { if (url && !seen.has(url)) { seen.add(url); images.push(url); } }
 
     // Primary: imageData.colorImages.initial hiRes
-    const ci = imageData && imageData.colorImages;
-    if (ci && Array.isArray(ci.initial)) {
-      ci.initial.filter(img => img.hiRes).forEach(img => push(img.hiRes));
+    const colorImages = imageData && imageData.colorImages;
+    if (colorImages && Array.isArray(colorImages.initial)) {
+      colorImages.initial.filter(img => img.hiRes).forEach(img => push(img.hiRes));
     }
 
     // Secondary: jqueryData.colorImages per-color first entry
-    if (p && p.colorImages) {
-      Object.keys(p.colorImages).forEach(key => {
-        const arr = p.colorImages[key];
+    if (pageData && pageData.colorImages) {
+      Object.keys(pageData.colorImages).forEach(key => {
+        const arr = pageData.colorImages[key];
         if (Array.isArray(arr) && arr[0] && arr[0].hiRes) push(arr[0].hiRes);
       });
     }
@@ -675,12 +682,12 @@
     function push(url) { if (url && !seen.has(url)) { seen.add(url); images.push(url); } }
 
     // ATF block only — this is the current selected variant's image set
-    const ci = imageData && imageData.colorImages;
-    if (ci && Array.isArray(ci.initial)) {
-      ci.initial.filter(img => img.hiRes).forEach(img => push(img.hiRes));
+    const colorImages = imageData && imageData.colorImages;
+    if (colorImages && Array.isArray(colorImages.initial)) {
+      colorImages.initial.filter(img => img.hiRes).forEach(img => push(img.hiRes));
       // Also collect large/thumb fallbacks for initial set
       if (images.length === 0) {
-        ci.initial.forEach(img => push(img.large || img.thumb || null));
+        colorImages.initial.forEach(img => push(img.large || img.thumb || null));
       }
     }
 
@@ -765,9 +772,9 @@
     }
 
     // ── Price ──────────────────────────────────────────────────────────────────
-    const bb = getBuyboxFromDom();
-    const price    = bb ? bb.priceAmount    : 0;
-    const currency = bb ? resolveCurrency(bb.currencySymbol || '$') : 'USD';
+    const buybox = getBuyboxFromDom();
+    const price    = buybox ? buybox.priceAmount    : 0;
+    const currency = buybox ? resolveCurrency(buybox.currencySymbol || '$') : 'USD';
     const quantity = getQuantityFromDom() || 0;
     const inStock  = checkStock();
 
