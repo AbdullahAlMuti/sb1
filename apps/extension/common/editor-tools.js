@@ -422,6 +422,7 @@ const EditorTools = (() => {
      * Draw arrow
      */
     drawArrow(ctx, fromX, fromY, toX, toY, color) {
+      // Length in pixels of each side of the arrowhead.
       const headlen = 15;
       const angle = Math.atan2(toY - fromY, toX - fromX);
 
@@ -473,6 +474,7 @@ const EditorTools = (() => {
     /**
      * Apply contrast filter
      */
+    // value runs from -255 to 255; 128 is the mid-grey that stays unchanged.
     contrast(ctx, canvas, value) {
       const factor = (259 * (value + 255)) / (255 * (259 - value));
       const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -495,6 +497,7 @@ const EditorTools = (() => {
       const data = imgData.data;
 
       for (let i = 0; i < data.length; i += 4) {
+        // Weights match how bright the eye sees red, green and blue.
         const gray = 0.2989 * data[i] + 0.5870 * data[i + 1] + 0.1140 * data[i + 2];
         data[i] = Math.min(255, Math.max(0, gray + value * (data[i] - gray)));
         data[i + 1] = Math.min(255, Math.max(0, gray + value * (data[i + 1] - gray)));
@@ -695,6 +698,7 @@ const EditorTools = (() => {
         0, -factor, 0
       ];
 
+      // Read from a copy: neighbours must keep their original values.
       const tempData = new Uint8ClampedArray(data);
 
       for (let y = 1; y < height - 1; y++) {
@@ -704,10 +708,10 @@ const EditorTools = (() => {
           for (let ky = -1; ky <= 1; ky++) {
             for (let kx = -1; kx <= 1; kx++) {
               const idx = ((y + ky) * width + (x + kx)) * 4;
-              const k = kernel[(ky + 1) * 3 + (kx + 1)];
-              r += tempData[idx] * k;
-              g += tempData[idx + 1] * k;
-              b += tempData[idx + 2] * k;
+              const weight = kernel[(ky + 1) * 3 + (kx + 1)];
+              r += tempData[idx] * weight;
+              g += tempData[idx + 1] * weight;
+              b += tempData[idx + 2] * weight;
             }
           }
 
@@ -756,13 +760,13 @@ const EditorTools = (() => {
         if (max === min) {
           h = s = 0;
         } else {
-          const d = max - min;
-          s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+          const chroma = max - min;
+          s = l > 0.5 ? chroma / (2 - max - min) : chroma / (max + min);
 
           switch (max) {
-            case r: h = ((g - b) / d + (g < b ? 6 : 0)) / 6; break;
-            case g: h = ((b - r) / d + 2) / 6; break;
-            case b: h = ((r - g) / d + 4) / 6; break;
+            case r: h = ((g - b) / chroma + (g < b ? 6 : 0)) / 6; break;
+            case g: h = ((b - r) / chroma + 2) / 6; break;
+            case b: h = ((r - g) / chroma + 4) / 6; break;
           }
         }
 
@@ -775,6 +779,7 @@ const EditorTools = (() => {
         if (s === 0) {
           r = g = b = l;
         } else {
+          // Standard HSL formula: one colour channel from hue offset t.
           const hue2rgb = (p, q, t) => {
             if (t < 0) t += 1;
             if (t > 1) t -= 1;
@@ -810,6 +815,7 @@ const EditorTools = (() => {
       const data = imgData.data;
 
       // Convert temperature to RGB adjustment
+      // Curve-fit constants that approximate the colour of a glowing body at this temperature.
       const temp = temperature / 100;
       let r, g, b;
 
@@ -893,6 +899,7 @@ const EditorTools = (() => {
       const height = canvas.height;
       const centerX = width / 2;
       const centerY = height / 2;
+      // Distance from the centre to a corner, where the darkening is strongest.
       const maxDist = Math.sqrt(centerX * centerX + centerY * centerY);
       const factor = intensity / 100;
 
