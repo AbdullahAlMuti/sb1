@@ -1,9 +1,11 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { Mail, MapPin, Phone } from "lucide-react";
 import SellerSuitLogo from "@repo/ui/brand/SellerSuitLogo";
 import { siteConfig } from "@/config/siteConfig";
 
 const Footer = () => {
+  const pathname = useLocation().pathname.replace(/\/$/, "");
+  const pricing = pathname === "/shopify" ? "/pricing?platform=shopify" : pathname === "/bundle" ? "/pricing?platform=both" : "/pricing";
   const { footer } = siteConfig;
   const currentYear = new Date().getFullYear();
 
@@ -15,6 +17,12 @@ const Footer = () => {
             <div>
               <SellerSuitLogo size="sm" />
               <p className="mt-3 text-sm leading-6 text-muted-foreground">{footer.tagline}</p>
+            </div>
+
+            <div className="flex flex-wrap gap-4">
+              {siteConfig.products.filter((product) => product.isExternal && product.status === "live").map((product) => (
+                <a key={product.id} href={product.href} className="text-sm text-muted-foreground hover:underline">{product.name} ↗</a>
+              ))}
             </div>
 
             {/* Email Contact */}
@@ -89,7 +97,7 @@ const Footer = () => {
                           {link.label}
                         </a>
                       ) : (
-                        <Link to={link.href} className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+                        <Link to={link.href === "/pricing" ? pricing : link.href} className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                           {link.label}
                         </Link>
                       )}

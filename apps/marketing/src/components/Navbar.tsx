@@ -1,132 +1,108 @@
 import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
-import { Button } from "@repo/ui/components/ui/button";
-import SellerSuitLogo from "@repo/ui/brand/SellerSuitLogo";
 import { Link, useLocation } from "react-router-dom";
-import { cn } from "@repo/ui/lib/utils";
-import { siteConfig } from "@/config/siteConfig";
 import { track } from "@/lib/analytics";
-import { CtaButton } from "@/components/primitives/CtaButton";
-import { ProductsDropdown } from "./ProductsDropdown";
 
-const Navbar = () => {
-  const { nav } = siteConfig;
-  const [isScrolled, setIsScrolled] = useState(false);
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const location = useLocation();
-
+const links = [
+  ["eBay", "/ebay"],
+  ["Shopify", "/shopify"],
+  ["Both platforms", "/bundle"],
+  ["Pricing", "/pricing"],
+  ["Resources", "/documentation"],
+];
+export default function Navbar() {
+  const { pathname: route, search, hash } = useLocation();
+  const pathname = route.replace(/\/$/, "") || "/";
+  const [open, setOpen] = useState(false);
   useEffect(() => {
-    const handleScroll = () => setIsScrolled(window.scrollY > 12);
-    handleScroll();
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  const isActive = (href: string) => {
-    if (href === "/") {
-      return location.pathname === "/";
-    }
-    return location.pathname.startsWith(href);
-  };
-
+    setOpen(false);
+    if (!hash) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [pathname, search, hash]);
+  const upcoming = pathname === "/shopify" || pathname === "/bundle";
+  const pricing = pathname === "/pricing";
+  const target = upcoming
+    ? "/pricing?platform=" + (pathname === "/shopify" ? "shopify" : "both")
+    : pricing
+      ? "/contact"
+      : "/pricing";
   return (
-    <nav
-      className={cn(
-        "sticky top-0 z-50 border-b transition-all duration-300 ease-in-out backdrop-blur-md backdrop-saturate-150",
-        isScrolled
-          ? "border-black/[0.06] bg-white/70 shadow-[0_2px_12px_-5px_rgba(0,0,0,0.05)] py-2.5"
-          : "border-transparent bg-white/40 py-4",
-      )}
+    <header
+      className="sticky top-0 z-50 border-b border-slate-200 bg-white text-[#101b32]"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setOpen(false);
+      }}
     >
-      <div className="container px-4">
-        <div className="flex h-10 items-center justify-between">
-          <Link
-            to="/"
-            onClick={() => track("nav_logo")}
-            className="flex items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={`${siteConfig.brand.name} home`}
-          >
-            <SellerSuitLogo size="md" />
-          </Link>
-
-          <div className="hidden items-center gap-1 lg:flex">
-            <ProductsDropdown />
-            {nav.links.map((link) => (
-              <Link
-                key={link.label}
-                to={link.href}
-                onClick={() => track(link.event, { href: link.href })}
-                className={cn(
-                  "rounded-full px-3 py-1.5 text-[13px] transition-colors hover:text-foreground",
-                  isActive(link.href)
-                    ? "bg-card text-foreground font-semibold shadow-soft-sm"
-                    : "text-muted-foreground font-normal",
-                )}
-              >
-                {link.label}
-              </Link>
-            ))}
-          </div>
-
-          <div className="hidden items-center gap-2 lg:flex">
-            <Button
-              variant="ghost"
-              size="sm"
-              asChild
+      <div className="mx-auto flex h-16 max-w-[1190px] items-center justify-between gap-2 px-4 sm:h-[76px] sm:px-6">
+        <Link
+          to="/"
+          aria-label="SellerSuit home"
+          className="flex items-center gap-2 text-xl font-bold tracking-[-.055em] sm:text-2xl"
+          onClick={() => setOpen(false)}
+        >
+          <img
+            width="32"
+            height="32"
+            className="h-7 w-7 sm:h-8 sm:w-8"
+            src="/logo.png"
+            alt=""
+          />
+          SellerSuit
+        </Link>
+        <nav
+          aria-label="Main"
+          id="main-nav"
+          className={
+            (open ? "flex" : "hidden") +
+            " absolute inset-x-0 top-full flex-col gap-1 border-b bg-white p-4 shadow-lg lg:static lg:flex lg:flex-row lg:gap-4 lg:border-0 lg:p-0 lg:shadow-none"
+          }
+        >
+          {links.map(([label, path]) => (
+            <Link
+              key={path}
+              to={path === "/pricing" && upcoming ? target : path}
+              aria-current={pathname === path ? "page" : undefined}
+              className="rounded-lg px-3 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 aria-[current=page]:text-blue-700"
+              onClick={() => {
+                setOpen(false);
+                track("nav_selected", { path });
+              }}
             >
-              <Link
-                to={nav.loginCta.href}
-                onClick={() => track(nav.loginCta.event)}
-              >
-                {nav.loginCta.label}
-              </Link>
-            </Button>
-            <CtaButton cta={nav.primaryCta} size="sm" />
-          </div>
-
-          <button
-            type="button"
-            className="rounded-md p-2 text-foreground lg:hidden"
-            onClick={() => setIsMobileMenuOpen((open) => !open)}
-            aria-label="Toggle menu"
-            aria-expanded={isMobileMenuOpen}
+              {label}
+            </Link>
+          ))}
+          <Link
+            className="px-3 py-3 text-sm font-semibold sm:hidden"
+            to="/auth"
           >
-            {isMobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            Log in
+          </Link>
+        </nav>
+        <div className="flex items-center gap-1 sm:gap-5">
+          <Link
+            to="/auth"
+            className="hidden text-sm font-semibold sm:block"
+            onClick={() => track("nav_login")}
+          >
+            Log in
+          </Link>
+          <Link
+            to={target}
+            onClick={() => track("nav_action", { target })}
+            className="rounded-[10px] bg-[#101b32] px-3 py-3 text-xs font-semibold text-white hover:bg-slate-700 sm:px-5 sm:text-sm"
+          >
+            {upcoming ? "Get updates" : pricing ? "Contact us" : "Get started"}
+          </Link>
+          <button
+            aria-label={open ? "Close menu" : "Open menu"}
+            aria-expanded={open}
+            aria-controls="main-nav"
+            onClick={() => setOpen(!open)}
+            className="grid h-10 w-10 place-items-center lg:hidden"
+          >
+            {open ? <X /> : <Menu />}
           </button>
         </div>
-
-        {isMobileMenuOpen && (
-          <div className="mt-3 rounded-lg border border-border bg-card p-3 shadow-soft-lg lg:hidden">
-            <div className="grid gap-1">
-              <ProductsDropdown isMobile onItemClick={() => setIsMobileMenuOpen(false)} />
-              {nav.links.map((link) => (
-                <Link
-                  key={link.label}
-                  to={link.href}
-                  onClick={() => {
-                    track(link.event, { href: link.href });
-                    setIsMobileMenuOpen(false);
-                  }}
-                  className={cn(
-                    "rounded-md px-3 py-2 text-left text-sm font-medium transition-colors hover:bg-muted hover:text-foreground",
-                    isActive(link.href)
-                      ? "bg-muted text-foreground font-semibold"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {link.label}
-                </Link>
-              ))}
-            </div>
-
-            <div className="mt-3">
-              <CtaButton cta={nav.primaryCta} size="sm" className="w-full" />
-            </div>
-          </div>
-        )}
       </div>
-    </nav>
+    </header>
   );
-};
-
-export default Navbar;
+}

@@ -597,18 +597,18 @@ export const siteConfig: SiteConfig = {
   finalCta: {
     eyebrow: "Ready when you are",
     heading: "Start listing winners today.",
-    subheading: "Add the free extension and run your first listing in minutes. Upgrade to a paid plan only when you're ready to scale.",
+    subheading: "Try the eBay workflow for seven days with a one-time $1 payment.",
     primaryCta: {
-      label: "Add to Chrome — Free",
-      href: "https://chromewebstore.google.com/detail/sellersuit",
-      event: "cta_add_to_chrome_final",
-      external: true,
+      label: "Start $1 eBay trial",
+      href: "/signup?plan=trial",
+      event: "cta_plan_trial",
+      external: false,
     },
     secondaryCta: { label: "Compare plans", href: "#pricing", event: "cta_compare_plans_final" },
   },
 
   footer: {
-    tagline: "The all-in-one toolkit for eBay dropshipping: scrape suppliers, build listings, and scale with confidence.",
+    tagline: "Import product details, calculate margins and manage eBay listings and orders.",
     email: "contact@sellersuit.com",
     offices: [
       {
@@ -630,6 +630,9 @@ export const siteConfig: SiteConfig = {
       {
         title: "Product",
         links: [
+          { label: "eBay", href: "/ebay" },
+          { label: "Shopify preview", href: "/shopify" },
+          { label: "Bundle preview", href: "/bundle" },
           { label: "How it works", href: "/how-it-works" },
           { label: "Features", href: "/features" },
           { label: "Pricing", href: "/pricing" },
@@ -650,6 +653,8 @@ export const siteConfig: SiteConfig = {
         links: [
           { label: "About Us", href: "/about" },
           { label: "Team", href: "/team" },
+          { label: "Our services", href: "/services" },
+          { label: "Automation services", href: "/automation-services" },
           { label: "Careers", href: "/careers" },
           { label: "Contact", href: "/contact" },
         ],

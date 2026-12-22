@@ -80,6 +80,9 @@ const App = () => (
             <Suspense fallback={<PageLoader />}>
               <Routes>
                 <Route path="/" element={<Index />} />
+                <Route path="/ebay" element={<Index platform="ebay" />} />
+                <Route path="/shopify" element={<Index platform="shopify" />} />
+                <Route path="/bundle" element={<Index platform="both" />} />
                 <Route path="/services" element={<Services />} />
                 <Route path="/automation-services" element={<AutomationServices />} />
                 <Route path="/how-it-works" element={<HowItWorks />} />
