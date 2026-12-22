@@ -1,8 +1,8 @@
 import { resolveExtensionCors } from "../_shared/cors.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { enforceActiveSubscription } from "../_shared/plan-middleware.ts";
+import { defaultRuleForSupplier, readStartingPrices } from "../_shared/pricing-service.ts";
 import {
-  EBAY_FEE_DEFAULT_PERCENT,
   EBAY_PER_ORDER_FEE_DEFAULT,
   PRICING_FORMULA_VERSIONS,
   SUPPLIER_DEFAULTS,
@@ -21,26 +21,11 @@ async function seedMissingSuppliers(
   userId: string,
   existingKeys: Set<string>,
 ) {
-  const missing = Object.entries(SUPPLIER_DEFAULTS).filter(([key]) => !existingKeys.has(key));
+  const missing = Object.keys(SUPPLIER_DEFAULTS).filter((key) => !existingKeys.has(key));
   if (missing.length === 0) return;
 
-  const rows = missing.map(([key, d]) => ({
-    user_id: userId,
-    supplier_key: key,
-    supplier_name: d.supplierName,
-    supplier_domains: d.domains,
-    is_enabled: true,
-    profit_margin_percent: 25,
-    minimum_profit: 5,
-    shipping_buffer: 3,
-    fixed_handling_fee: 0,
-    marketplace_fee_percent: EBAY_FEE_DEFAULT_PERCENT,
-    currency_buffer_percent: 2,
-    rounding_rule: 'END_99',
-    rule_version: 1,
-    formula_version: 2,
-    per_order_fee: EBAY_PER_ORDER_FEE_DEFAULT,
-  }));
+  const start = await readStartingPrices(supabaseAdmin);
+  const rows = missing.map((key) => defaultRuleForSupplier(userId, key, start));
 
   // ignoreDuplicates prevents overwriting rows another request may have inserted
   // concurrently since our existingKeys check.

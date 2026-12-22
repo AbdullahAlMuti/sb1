@@ -27,6 +27,11 @@ const coupons = page(() => import("@/modules/billing/coupons"));
 const titleRules = page(() => import("@/modules/listing-rules/TitlesPage"));
 const descriptionRules = page(() => import("@/modules/listing-rules/DescriptionsPage"));
 const wordRules = page(() => import("@/modules/listing-rules/WordsPage"));
+const templates = page(() => import("@/modules/ebay/TemplatesPage"));
+const template = page(() => import("@/modules/ebay/TemplatePage"));
+const ebayMenu = page(() => import("@/modules/ebay/MenuPage"));
+const startingPrices = page(() => import("@/modules/ebay/StartingPricesPage"));
+const extensionAccess = page(() => import("@/modules/ebay/ExtensionAccessPage"));
 const tryRules = page(() => import("@/modules/listing-rules/TryPage"));
 const devices = page(() => import("@/modules/extension/DevicesPage"));
 const connecting = page(() => import("@/modules/extension/ConnectingPage"));
@@ -45,10 +50,11 @@ const planTabs = [{ to: "/plans", label: "Plans" }, { to: "/plans/features", lab
 const ruleTabs = [
   { to: "/listing-rules", label: "Titles" },
   { to: "/listing-rules/descriptions", label: "Descriptions" },
+  { to: "/listing-rules/templates", label: "Templates" },
   { to: "/listing-rules/words", label: "Blocked words" },
   { to: "/listing-rules/try", label: "Try it" },
 ];
-const extensionTabs = [{ to: "/extension", label: "Devices" }, { to: "/extension/connecting", label: "Connecting" }];
+const extensionTabs = [{ to: "/extension", label: "Devices" }, { to: "/extension/access", label: "Version and suppliers" }, { to: "/extension/connecting", label: "Connecting" }];
 const settingsTabs = [{ to: "/settings", label: "AI" }, { to: "/settings/audit-log", label: "Audit log" }];
 
 export interface AdminRouteDef {
@@ -109,13 +115,19 @@ export const adminRoutes: AdminRouteDef[] = [
     path: "listing-rules/descriptions", title: "Descriptions", place: "Listing rules", words: "template parts shipping returns prompt ai", element: withTabs(ruleTabs, descriptionRules.element),
     redirectFrom: ["description-config"],
   },
+  { path: "listing-rules/templates", title: "Listing templates", place: "Listing rules", words: "design html description layout", element: withTabs(ruleTabs, templates.element) },
+  { path: "listing-rules/templates/:id", ...template },
   { path: "listing-rules/words", title: "Blocked words", place: "Listing rules", words: "brand vero supplier promises banned", element: withTabs(ruleTabs, wordRules.element) },
   { path: "listing-rules/try", title: "Try the rules", place: "Listing rules", words: "test ai", element: withTabs(ruleTabs, tryRules.element) },
   {
     path: "extension", label: "Extension", group: "eBay", words: "devices version chrome", load: devices.load, element: withTabs(extensionTabs, devices.element),
     redirectFrom: ["extension-control", "automation"],
   },
+  { path: "extension/access", title: "Version and suppliers", place: "Extension", words: "minimum update amazon walmart aliexpress pause", element: withTabs(extensionTabs, extensionAccess.element) },
   { path: "extension/connecting", title: "Connecting", place: "Extension", words: "pairing code sign-in switch", element: withTabs(extensionTabs, connecting.element) },
+
+  { path: "ebay/menu", label: "Pages", group: "eBay", words: "menu order hide rename", ...ebayMenu },
+  { path: "ebay/starting-prices", label: "Starting prices", group: "eBay", words: "profit margin fee default new customers", ...startingPrices },
 
   { path: "shopify/designs", label: "Store designs", group: "Shopify", ...shopifyDesigns, redirectFrom: ["shopify", "shopify-app/*"] },
   { path: "shopify/menu", label: "Pages", group: "Shopify", words: "menu order hide", ...shopifyMenu },

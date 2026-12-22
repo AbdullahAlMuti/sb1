@@ -1141,7 +1141,7 @@ window.EbayListingApiHelper = (() => {
 
   async function getSelectedListingTemplate() {
     return new Promise((resolve) => {
-      chrome.storage.local.get(['selectedListingTemplateId'], (result) => {
+      chrome.storage.local.get(['selectedListingTemplateId', 'listingTemplates'], (result) => {
         const id = result.selectedListingTemplateId;
         if (!id) {
           resolve(null);
@@ -1193,8 +1193,10 @@ window.EbayListingApiHelper = (() => {
 </div>`
           }
         ];
-        const template = LISTING_TEMPLATES.find(t => t.id === id);
-        resolve(template || null);
+        // The admin's templates, default first; the built-in copy until they have arrived.
+        const saved = result.listingTemplates || [];
+        const chosen = saved.find(t => t.id === id) || saved[0];
+        resolve(chosen ? { id: chosen.id, htmlContent: chosen.html } : LISTING_TEMPLATES.find(t => t.id === id) || null);
       });
     });
   }
@@ -1572,8 +1574,17 @@ async function _runSafetyChecks(product) {
   }
 }
 
+/** Stops the upload when the admin paused the supplier or this version is too old. */
+async function _checkOpen(product) {
+  const { uploadStop } = await new Promise((resolve) => chrome.storage.local.get(['uploadStop'], (r) => resolve(r || {})));
+  const supplier = String(product.supplierKey || product.supplier || 'amazon').toLowerCase();
+  const reason = uploadStop?.all || uploadStop?.suppliers?.[supplier];
+  if (reason) throw new Error(reason);
+}
+
 window.SellerSuitUploader = {
   _runSafetyChecks,
+  _checkOpen,
   _validateProductPricing: validateProductPricing,
   async run(product) {
     const api = window.EbayListingApiHelper;
@@ -1606,6 +1617,8 @@ window.SellerSuitUploader = {
       }
       return { success: true, draftId };
     }
+
+    await _checkOpen(product);
 
     // 0. Preflight: eBay auth check (1.1) — fail fast if logged out
     console.log('[SS Uploader] Checking eBay login...');

@@ -7,7 +7,8 @@ import { StateLayout } from "@/core/ui/StateLayout";
 import { day, num } from "@/core/format";
 import { planName } from "@/modules/users/status";
 import { useUserCounts, useUsers } from "@/modules/users/useUsers";
-import { syncProblemsQuery } from "./useOverview";
+import { aiAlertItem } from "./aiAlert";
+import { aiAlertQuery, syncQuery } from "./useOverview";
 
 function Item({ to, title, sub, end }: { to: string; title: string; sub: string; end: string }) {
   return (
@@ -24,14 +25,14 @@ function Item({ to, title, sub, end }: { to: string; title: string; sub: string;
 /** Every number here comes from a query; money stays empty until Stripe is connected. */
 export default function OverviewPage() {
   const counts = useUserCounts();
-  const sync = useQuery(syncProblemsQuery);
+  const sync = useQuery(syncQuery);
+  const ai = useQuery(aiAlertQuery);
   const latest = useUsers({ tab: "all", search: "", page: 1 });
 
   const c = counts.data;
   const attention = [
-    ...(sync.data ?? []).map((s) => ({
-      to: `/users/${s.userId}`, title: "eBay sync is failing", sub: `${s.name} · ${s.reason}`, end: `${s.count} in 7 days`,
-    })),
+    ...(ai.data ? [aiAlertItem(ai.data)] : []),
+    ...(sync.data?.alerts ?? []).map(({ userId, ...s }) => ({ to: `/users/${userId}`, ...s })),
     ...(c?.unconfirmed ? [{ to: "/users?view=unconfirmed", title: "Plans without a confirmed payment", sub: "On a plan, but Stripe has not confirmed it", end: num(c.unconfirmed) }] : []),
     ...(c?.ended ? [{ to: "/users?view=ended", title: "Trials ended without buying", sub: "A message could bring them back", end: num(c.ended) }] : []),
   ];
@@ -53,9 +54,9 @@ export default function OverviewPage() {
         <section className={cardClass}>
           <CardHead title="Needs attention" />
           <StateLayout
-            isLoading={counts.isLoading || sync.isLoading}
-            isError={counts.isError || sync.isError}
-            onRetry={() => { void counts.refetch(); void sync.refetch(); }}
+            isLoading={counts.isLoading || sync.isLoading || ai.isLoading}
+            isError={counts.isError || sync.isError || ai.isError}
+            onRetry={() => { void counts.refetch(); void sync.refetch(); void ai.refetch(); }}
           >
             {attention.length ? attention.map((a) => <Item key={a.to} {...a} />) : <Note title="Nothing needs you today" />}
           </StateLayout>

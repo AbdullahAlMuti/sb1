@@ -55,7 +55,8 @@ export function loadInto(win, relPath) {
     win,
     win,
     win,
-    win.chrome || {},
+    // An empty extension storage unless the test brings its own.
+    win.chrome || { storage: { local: { get: (_keys, done) => done({}) } } },
     win.crypto || { randomUUID: () => 'test-uuid' },
     console,
     win.btoa,

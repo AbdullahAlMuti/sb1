@@ -3,6 +3,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { resolveExtensionOrLegacyAuth, requireFeatureEntitlement, createServiceClient } from '../_shared/extension-session.ts';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '../_shared/rate-limit.ts';
 import { buildPrompt, renderSections, sanitize, ensureMinimumLength, DescriptionConfig } from '../_shared/description.ts';
+import { aiProblem, reportAi } from '../_shared/ai-health.ts';
 import { validateUserPlan, deductUsage, refundUsage, createLimitExceededResponse } from '../_shared/plan-middleware.ts';
 
 
@@ -294,6 +295,7 @@ Condition: {condition}`,
       if (!response || !response.ok) {
         const errorText = await (response ? response.text() : 'No response');
         console.error('OpenAI API error:', response?.status, errorText);
+        await reportAi(supabase, aiProblem(response?.status ?? 0));
         throw new Error(`OpenAI API error: ${response?.status}`);
       }
 
@@ -302,6 +304,7 @@ Condition: {condition}`,
     } else {
       // Lovable AI Gateway
       if (!lovableApiKey) {
+        await reportAi(supabase, 'key');
         throw new Error('AI gateway credentials not configured.');
       }
 
@@ -327,12 +330,15 @@ Condition: {condition}`,
       if (!response.ok) {
         const errorText = await response.text();
         console.error('Lovable AI Gateway error:', response.status, errorText);
+        await reportAi(supabase, aiProblem(response.status));
         throw new Error(`AI gateway error: ${response.status}`);
       }
 
       const data = await response.json();
       responseContent = data.choices?.[0]?.message?.content || '';
     }
+
+    await reportAi(supabase, responseContent ? null : 'down');
 
     // 3) Process and render sections
     let aiJson: Record<string, any> = {};
