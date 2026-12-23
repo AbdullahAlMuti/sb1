@@ -131,12 +131,6 @@
         chrome.runtime.sendMessage({ action: 'sync_ebay_orders', payload }, (response) => {
             if (response?.ok) {
                 say('Order saved', 'done');
-
-                // Auto-close tab after 2 seconds
-                setTimeout(() => {
-                    log('Closing tab after successful sync');
-                    window.close();
-                }, 2000);
             } else {
                 say('This order was not saved', 'alert');
             }
