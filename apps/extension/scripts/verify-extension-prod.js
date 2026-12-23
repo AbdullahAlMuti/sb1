@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { findMissingFiles } from './package-files.js';
 
 const DIST_DIR = path.resolve('./dist/extension-prod');
 
@@ -62,6 +63,11 @@ function scanDir(dir) {
 
 console.log('Scanning Production Extension...');
 scanDir(DIST_DIR);
+
+for (const { file, usedBy } of findMissingFiles(DIST_DIR, path.resolve('.'))) {
+  console.error(`❌ ${usedBy} needs ${file}, but it is not in the production build`);
+  failed = true;
+}
 
 if (failed) {
   console.error('❌ Production Verification FAILED. Do not publish.');

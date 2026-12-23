@@ -15,18 +15,18 @@ function _ssxSanitizeHtml(html) {
         doc.body.querySelectorAll('script,iframe,object,embed,link,meta,style,base,form').forEach(el => el.remove());
         doc.body.querySelectorAll('*').forEach(el => {
             for (const attr of Array.from(el.attributes)) {
-                const n = attr.name.toLowerCase();
-                const v = String(attr.value).replace(/\s+/g, '').toLowerCase();
-                if (n.startsWith('on')) el.removeAttribute(attr.name);
-                else if (['href', 'src', 'action', 'formaction'].includes(n) &&
-                    (v.startsWith('javascript:') || v.startsWith('data:') || v.startsWith('vbscript:'))) {
+                const name = attr.name.toLowerCase();
+                const value = String(attr.value).replace(/\s+/g, '').toLowerCase();
+                if (name.startsWith('on')) el.removeAttribute(attr.name);
+                else if (['href', 'src', 'action', 'formaction'].includes(name) &&
+                    (value.startsWith('javascript:') || value.startsWith('data:') || value.startsWith('vbscript:'))) {
                     el.removeAttribute(attr.name);
                 }
             }
         });
         return doc.body.innerHTML;
     } catch {
-        return String(html).replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c]));
+        return String(html).replace(/[<>&"']/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[char]));
     }
 }
 
@@ -39,31 +39,35 @@ function _ssxCleanFloat(val) {
     return isNaN(parsed) ? 0 : parsed;
 }
 
+// Option names tried in this order when choosing which one to show in bold.
 const _SSX_ATTR_PRIORITY = ['color','size','style','pattern','material','capacity','model','pack','flavor','scent'];
 
+/** Text of an option value, which is a string or an object such as { productName }. */
 function _ssxAttrToString(val) {
     if (val == null) return '';
     if (typeof val === 'object') return val.productName || val.value || val.name || '';
     return String(val);
 }
 
+/** The option to show in bold (primary) and all options as label/value pairs (chips). */
 function _ssxVariantDetails(attrs) {
     const entries = Object.entries(attrs || {})
-        .map(([k, v]) => [k, _ssxAttrToString(v)])
-        .filter(([, v]) => v);
+        .map(([label, value]) => [label, _ssxAttrToString(value)])
+        .filter(([, value]) => value);
     if (entries.length === 0) return { primary: '—', chips: [] };
     let primaryIdx = -1;
     for (const pri of _SSX_ATTR_PRIORITY) {
-        primaryIdx = entries.findIndex(([k]) => k.toLowerCase().includes(pri));
+        primaryIdx = entries.findIndex(([label]) => label.toLowerCase().includes(pri));
         if (primaryIdx !== -1) break;
     }
     if (primaryIdx === -1) primaryIdx = 0;
     return { primary: entries[primaryIdx][1], chips: entries };
 }
 
-function _ssxMoney(n) {
-    const v = _ssxCleanFloat(n);
-    return '$' + v.toFixed(2);
+/** Formats a number or price text as "$12.34". */
+function _ssxMoney(amount) {
+    const value = _ssxCleanFloat(amount);
+    return '$' + value.toFixed(2);
 }
 
 function _ssxText(id, val) { const el = document.getElementById(id); if (el) el.textContent = val; }
@@ -74,9 +78,9 @@ function _ssxText(id, val) { const el = document.getElementById(id); if (el) el.
 // a capitalized name + generic "ID" label for unknown suppliers.
 function _ssxSupplierMeta(supplier) {
     if (window.SSSupplierRegistry?.getMeta) return window.SSSupplierRegistry.getMeta(supplier);
-    const s = String(supplier || '');
+    const name = String(supplier || '');
     return {
-        displayName: s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Supplier',
+        displayName: name ? name.charAt(0).toUpperCase() + name.slice(1) : 'Supplier',
         idLabel: 'ID'
     };
 }
@@ -86,32 +90,30 @@ function _ssxImg(id, url) { const el = document.getElementById(id); if (el) { el
 
 function _saveExtEdits() {
     chrome.storage.local.get(['currentProduct'], result => {
-        const p = result.currentProduct || {};
-        const et = document.getElementById('ext-title');
-        const ep = document.getElementById('ext-price');
-        const es = document.getElementById('ext-sku');
-        const eq = document.getElementById('ext-qty');
-        if (et && et.value) p.title = et.value;
+        const product = result.currentProduct || {};
+        const titleField = document.getElementById('ext-title');
+        const priceField = document.getElementById('ext-price');
+        const skuField = document.getElementById('ext-sku');
+        const quantityField = document.getElementById('ext-qty');
+        if (titleField && titleField.value) product.title = titleField.value;
         // ext-price holds the eBay FINAL price (matches _handleSidebarUpload),
         // never the raw supplier price — writing p.price here corrupted margins.
-        if (ep && ep.value && _ssxCleanFloat(ep.value) > 0) {
-            const newPrice = _ssxCleanFloat(ep.value);
+        if (priceField && priceField.value && _ssxCleanFloat(priceField.value) > 0) {
+            const newPrice = _ssxCleanFloat(priceField.value);
             // Mark manual only on a real change — _saveExtEdits also fires from
             // title/qty/spec edits while ext-price still holds the prefill.
-            if (newPrice !== _ssxCleanFloat(p.finalPrice)) p.price_source = 'manual';
-            p.finalPrice = newPrice;
+            if (newPrice !== _ssxCleanFloat(product.finalPrice)) product.price_source = 'manual';
+            product.finalPrice = newPrice;
         }
-        if (es && es.value) p.ebaySku = es.value;
-        if (eq && eq.value) p.quantity = parseInt(eq.value, 10) || 1;
+        if (skuField && skuField.value) product.ebaySku = skuField.value;
+        if (quantityField && quantityField.value) product.quantity = parseInt(quantityField.value, 10) || 1;
         document.querySelectorAll('#ext-specs input[data-spec-key]').forEach(inp => {
-            if (!p.specs) p.specs = {};
-            p.specs[inp.dataset.specKey] = inp.value;
+            if (!product.specs) product.specs = {};
+            product.specs[inp.dataset.specKey] = inp.value;
         });
-        chrome.storage.local.set({ currentProduct: p });
+        chrome.storage.local.set({ currentProduct: product });
     });
 }
-
-// ─── Upload from extended editor ──────────────────────────────────────────────
 
 // ─── Upload validation ────────────────────────────────────────────────────────
 // Pure: decides whether the editor may start an upload. Previously a missing
@@ -119,32 +121,32 @@ function _saveExtEdits() {
 // uploader failed there with "eBay Final Price is missing". The seller now gets
 // the problem in the editor, on the field that needs fixing.
 function ssxValidateUpload(input) {
-    const i = input || {};
+    const fields = input || {};
     const errors = [];
-    if (!String(i.title || '').trim()) errors.push({ field: 'title', message: 'Add a title before uploading.' });
-    if (!String(i.sku || '').trim()) errors.push({ field: 'sku', message: 'Add a SKU before uploading.' });
+    if (!String(fields.title || '').trim()) errors.push({ field: 'title', message: 'Add a title before uploading.' });
+    if (!String(fields.sku || '').trim()) errors.push({ field: 'sku', message: 'Add a SKU before uploading.' });
 
-    if (i.isSingle) {
-        const price = _ssxCleanFloat(i.finalPrice) || 0;
-        const cost = _ssxCleanFloat(i.supplierPrice) || 0;
+    if (fields.isSingle) {
+        const price = _ssxCleanFloat(fields.finalPrice) || 0;
+        const cost = _ssxCleanFloat(fields.supplierPrice) || 0;
         if (!(price > 0)) {
             errors.push({
                 field: 'price',
-                message: i.pricingMessage
-                    ? `${i.pricingMessage}. You can also type the eBay price here.`
+                message: fields.pricingMessage
+                    ? `${fields.pricingMessage}. You can also type the eBay price here.`
                     : 'Enter an eBay price — none was calculated for this product.'
             });
-        } else if (cost > 0 && price <= cost && i.priceSource !== 'manual') {
+        } else if (cost > 0 && price <= cost && fields.priceSource !== 'manual') {
             errors.push({ field: 'price', message: `eBay price $${price.toFixed(2)} is not above the supplier price $${cost.toFixed(2)}.` });
         }
     } else {
-        const all = Array.isArray(i.variants) ? i.variants : [];
+        const all = Array.isArray(fields.variants) ? fields.variants : [];
         const rows = [];
         let sellable = 0;
-        all.forEach((v, idx) => {
-            if (!v || v.isDeleted === true || v.deleted === true || v.inStock === false || v.priceVerified === false) return;
+        all.forEach((variant, idx) => {
+            if (!variant || variant.isDeleted === true || variant.deleted === true || variant.inStock === false || variant.priceVerified === false) return;
             sellable++;
-            const price = _ssxCleanFloat(v.ebayFinalPrice) || _ssxCleanFloat(v.ebayPrice) || _ssxCleanFloat(v.finalPrice) || 0;
+            const price = _ssxCleanFloat(variant.ebayFinalPrice) || _ssxCleanFloat(variant.ebayPrice) || _ssxCleanFloat(variant.finalPrice) || 0;
             if (!(price > 0)) rows.push(idx);
         });
         if (sellable === 0) {
@@ -154,7 +156,7 @@ function ssxValidateUpload(input) {
                 field: 'variants',
                 rows,
                 message: `${rows.length} variation${rows.length === 1 ? ' has' : 's have'} no eBay price` +
-                    (i.pricingMessage ? ` (${i.pricingMessage})` : '') + '. Enter the price in the highlighted rows.'
+                    (fields.pricingMessage ? ` (${fields.pricingMessage})` : '') + '. Enter the price in the highlighted rows.'
             });
         }
     }
@@ -162,10 +164,10 @@ function ssxValidateUpload(input) {
 }
 
 /** Why there is no calculated price, in the seller's words (null when unknown). */
-function _ssxPricingMessage(p) {
+function _ssxPricingMessage(product) {
     try {
-        if (p && p.pricingIssue && window.SSListingReadiness && window.SSListingReadiness.describePricingIssue) {
-            return window.SSListingReadiness.describePricingIssue(p.pricingIssue);
+        if (product && product.pricingIssue && window.SSListingReadiness && window.SSListingReadiness.describePricingIssue) {
+            return window.SSListingReadiness.describePricingIssue(product.pricingIssue);
         }
     } catch (_) { /* fall through */ }
     return null;
@@ -192,20 +194,20 @@ function _ssxShowUploadErrors(errors) {
     title.textContent = 'Not uploaded — fix this first:';
     box.appendChild(title);
     const list = document.createElement('ul');
-    errors.forEach(e => { const li = document.createElement('li'); li.textContent = e.message; list.appendChild(li); });
+    errors.forEach(error => { const item = document.createElement('li'); item.textContent = error.message; list.appendChild(item); });
     box.appendChild(list);
 
     const mark = id => { const el = document.getElementById(id); if (el) el.classList.add('ssx-field-error'); return el; };
     let focusEl = null;
-    errors.forEach(e => {
-        if (e.field === 'price') focusEl = focusEl || mark('ssx-single-ebay');
-        if (e.field === 'sku') focusEl = focusEl || mark('ssx-single-sku');
-        if (e.field === 'title') mark('ai-generated-title');
-        if (e.field === 'variants') {
+    errors.forEach(error => {
+        if (error.field === 'price') focusEl = focusEl || mark('ssx-single-ebay');
+        if (error.field === 'sku') focusEl = focusEl || mark('ssx-single-sku');
+        if (error.field === 'title') mark('ai-generated-title');
+        if (error.field === 'variants') {
             const trs = document.querySelectorAll('#ssx-var-rows tr');
-            (e.rows || []).forEach(idx => {
-                const tr = Array.from(trs).find(r => String(r.dataset.index) === String(idx)) || trs[idx];
-                if (tr) tr.classList.add('ssx-row-error');
+            (error.rows || []).forEach(rowIdx => {
+                const rowEl = Array.from(trs).find(row => String(row.dataset.index) === String(rowIdx)) || trs[rowIdx];
+                if (rowEl) rowEl.classList.add('ssx-row-error');
             });
         }
     });
@@ -213,12 +215,15 @@ function _ssxShowUploadErrors(errors) {
     if (focusEl && typeof focusEl.focus === 'function') focusEl.focus();
 }
 
+// ─── Upload from extended editor ──────────────────────────────────────────────
+
+/** Collects the edited fields, validates them, and asks the background script to upload to eBay. */
 async function _handleSidebarUpload() {
     const btn = document.getElementById('opti-list-btn') || document.querySelector('[id="opti-list-btn"]');
     if (btn) { btn.disabled = true; btn.textContent = 'Uploading…'; }
     try {
         _saveExtEdits();
-        await new Promise(r => setTimeout(r, 80));
+        await new Promise(resolve => setTimeout(resolve, 80));
 
         let draft = null;
         if (typeof window.SSListingDraft !== 'undefined') {
@@ -229,16 +234,16 @@ async function _handleSidebarUpload() {
             'currentProduct', 'selectedEbayTitle', 'selectedEbayDescription',
             'generatedAt', 'selectedDescriptionTimestamp'
         ]);
-        const p = result.currentProduct || {};
+        const product = result.currentProduct || {};
         // Stale guard: stored AI title/description from a previously scanned
         // product must not leak onto this one.
-        const scannedAt = p.lastScannedAt || p.scrapedAt || 0;
+        const scannedAt = product.lastScannedAt || product.scrapedAt || 0;
         const storedTitleFresh = !scannedAt || (result.generatedAt || 0) >= scannedAt;
         const storedDescFresh = !scannedAt || (result.selectedDescriptionTimestamp || 0) >= scannedAt;
 
         // ext-title is prefilled with the scraped title at panel open, so its
         // value only counts as a manual edit when it differs from the original.
-        const scrapedTitle = (p.title || '').trim();
+        const scrapedTitle = (product.title || '').trim();
         const extTitleRaw = document.getElementById('ext-title')?.value?.trim() || '';
         const extTitle = extTitleRaw && extTitleRaw !== scrapedTitle ? extTitleRaw : '';
         // The AI title box is contenteditable — read it directly so a generated
@@ -259,9 +264,9 @@ async function _handleSidebarUpload() {
         // win resurrected the auto-generated SKU over the user's edit.
         const extSku = document.getElementById('ext-sku')?.value?.trim();
         const draftSku = draft && draft.sku;
-        const sku = extSku || p.ebaySku || draftSku || '';
+        const sku = extSku || product.ebaySku || draftSku || '';
         const skuSource = extSku ? 'manual'
-            : p.ebaySku ? (p.sku_source || 'generated')
+            : product.ebaySku ? (product.sku_source || 'generated')
             : draftSku ? (draft.sku_source || 'generated')
             : 'generated';
 
@@ -269,20 +274,20 @@ async function _handleSidebarUpload() {
         // never patched by panel edits, so it must not outrank them).
         const extPriceStr = document.getElementById('ext-price')?.value?.trim();
         const extPrice = _ssxCleanFloat(extPriceStr) || 0;
-        const storedPrice = _ssxCleanFloat(p.finalPrice) || 0;
+        const storedPrice = _ssxCleanFloat(product.finalPrice) || 0;
         const draftFinalPrice = (draft && draft.pricing && _ssxCleanFloat(draft.pricing.finalPrice)) || 0;
         const finalPrice = extPrice > 0 ? extPrice : (storedPrice || draftFinalPrice || 0);
         // ext-price is prefilled with the stored price, so its presence alone is
         // not a manual edit — only a value differing from storage is.
         const priceSource = (extPrice > 0 && extPrice !== storedPrice) ? 'manual'
-            : (p.price_source
+            : (product.price_source
                 || (draftFinalPrice ? (draft.price_source || 'calculated') : 'calculated'));
 
         // AI description is stored under selectedEbayDescription by the
         // description generator. Prefer a fresh generated description over the
         // scan-time draft, otherwise uploads can silently use scraped copy.
         const aiDescription = storedDescFresh ? (result.selectedEbayDescription || '') : '';
-        const description = aiDescription || (draft && draft.description) || p.description || '';
+        const description = aiDescription || (draft && draft.description) || product.description || '';
         const descSource = aiDescription ? 'ai'
             : (draft && draft.description) ? (draft.description_source || 'scraped')
             : 'scraped';
@@ -290,8 +295,8 @@ async function _handleSidebarUpload() {
         // currentProduct.images is canonical (carries edited/deleted images);
         // the scan-time draft is the fallback only. Draft used to win here,
         // which uploaded the original scraped images over the edited ones.
-        const images = (Array.isArray(p.images) && p.images.length > 0)
-            ? p.images
+        const images = (Array.isArray(product.images) && product.images.length > 0)
+            ? product.images
             : ((draft && draft.images) || []);
 
         console.log('[SS Upload] title_source:', titleSource, '| title:', finalTitle.slice(0, 60));
@@ -300,33 +305,33 @@ async function _handleSidebarUpload() {
         console.log('[SS Upload] description_source:', descSource, '| desc length:', description.length);
         console.log('[SS Upload] images count:', images.length);
 
-        const _isSingleUpload = p.isSingleMode || p.mode === 'single' || !Array.isArray(p.variants) || p.variants.length <= 1;
+        const _isSingleUpload = product.isSingleMode || product.mode === 'single' || !Array.isArray(product.variants) || product.variants.length <= 1;
         const _check = ssxValidateUpload({
             title: finalTitle,
             sku,
             isSingle: _isSingleUpload,
             finalPrice,
-            supplierPrice: _ssxCleanFloat(p.raw_supplier_price) || _ssxCleanFloat(p.price) || 0,
+            supplierPrice: _ssxCleanFloat(product.raw_supplier_price) || _ssxCleanFloat(product.price) || 0,
             priceSource,
-            variants: p.variants,
-            pricingMessage: _ssxPricingMessage(p)
+            variants: product.variants,
+            pricingMessage: _ssxPricingMessage(product)
         });
         _ssxShowUploadErrors(_check.errors);
         if (!_check.ok) {
-            console.warn('[SS Upload] blocked in editor:', _check.errors.map(e => e.message).join(' | '));
+            console.warn('[SS Upload] blocked in editor:', _check.errors.map(error => error.message).join(' | '));
             if (btn) { btn.disabled = false; btn.textContent = 'Upload'; }
             return;
         }
 
         const uploadProduct = {
-            ...p,
+            ...product,
             title: finalTitle,
             description,
             images,
             ebaySku: sku,
-            supplierPrice: _ssxCleanFloat(p.price) || 0,
-            ebayFinalPrice: finalPrice || _ssxCleanFloat(p.finalPrice) || 0,
-            finalPrice: finalPrice || p.finalPrice || 0,
+            supplierPrice: _ssxCleanFloat(product.price) || 0,
+            ebayFinalPrice: finalPrice || _ssxCleanFloat(product.finalPrice) || 0,
+            finalPrice: finalPrice || product.finalPrice || 0,
             price_source: priceSource,
             title_source: titleSource,
             description_source: descSource,
@@ -334,11 +339,11 @@ async function _handleSidebarUpload() {
             useStoredWatermarkedImages: false
         };
 
-        if (Array.isArray(p.variants)) {
-            uploadProduct.variants = p.variants.map(v => ({
-                ...v,
-                supplierPrice: _ssxCleanFloat(v.price) || 0,
-                ebayFinalPrice: _ssxCleanFloat(v.ebayPrice) || _ssxCleanFloat(v.finalPrice) || 0
+        if (Array.isArray(product.variants)) {
+            uploadProduct.variants = product.variants.map(variant => ({
+                ...variant,
+                supplierPrice: _ssxCleanFloat(variant.price) || 0,
+                ebayFinalPrice: _ssxCleanFloat(variant.ebayPrice) || _ssxCleanFloat(variant.finalPrice) || 0
             }));
         }
 
@@ -366,29 +371,30 @@ async function _handleSidebarUpload() {
 
 // ─── Variant rows ─────────────────────────────────────────────────────────────
 
-function _ssxRenderVariantRows(variants, p) {
+/** Draws one table row per variation; edits are written straight to storage. */
+function _ssxRenderVariantRows(variants, product) {
     const tbody = document.getElementById('ssx-var-rows');
     if (!tbody) return;
     tbody.innerHTML = '';
-    variants.forEach((v, idx) => {
-        const det = _ssxVariantDetails(v.attrs);
-        const supplier = _ssxCleanFloat(v.raw_supplier_price ?? v.price) || 0;
-        const ebay = _ssxCleanFloat(v.finalPrice) || 0;
+    variants.forEach((variant, idx) => {
+        const det = _ssxVariantDetails(variant.attrs);
+        const supplier = _ssxCleanFloat(variant.raw_supplier_price ?? variant.price) || 0;
+        const ebay = _ssxCleanFloat(variant.finalPrice) || 0;
         const profit = ebay - supplier;
         const profitPct = supplier > 0 ? (profit / supplier * 100) : 0;
-        const stock = v.quantity != null ? v.quantity : 1;
-        const _skuParent = p.sourceId || p.parentAsin || p.asin || p.productId || '';
-        const sku = v.sku || v.ebaySku || (window.SSSkuEngine
-            ? window.SSSkuEngine.buildReadable(_skuParent, v.attrs, window.SSSkuEngine.prefixFor && window.SSSkuEngine.prefixFor(p.supplier))
-            : (_skuParent + (Object.values(v.attrs || {}).map(a => (a && typeof a === 'object' ? a.productName : a) || '').join('-') || '') || '—'));
+        const stock = variant.quantity != null ? variant.quantity : 1;
+        const _skuParent = product.sourceId || product.parentAsin || product.asin || product.productId || '';
+        const sku = variant.sku || variant.ebaySku || (window.SSSkuEngine
+            ? window.SSSkuEngine.buildReadable(_skuParent, variant.attrs, window.SSSkuEngine.prefixFor && window.SSSkuEngine.prefixFor(product.supplier))
+            : (_skuParent + (Object.values(variant.attrs || {}).map(option => (option && typeof option === 'object' ? option.productName : option) || '').join('-') || '') || '—'));
 
-        const tr = document.createElement('tr');
-        tr.dataset.index = String(idx);
+        const row = document.createElement('tr');
+        row.dataset.index = String(idx);
 
         const tdImg = document.createElement('td');
         const img = document.createElement('img');
         img.className = 'ssx-row-img';
-        img.src = v.img || (Array.isArray(p.images) ? p.images[0] : '') || '';
+        img.src = variant.img || (Array.isArray(product.images) ? product.images[0] : '') || '';
         img.alt = det.primary;
         img.onerror = () => { img.style.visibility = 'hidden'; };
         tdImg.appendChild(img);
@@ -400,10 +406,10 @@ function _ssxRenderVariantRows(variants, p) {
         prim.className = 'ssx-vd-primary';
         prim.textContent = det.primary;
         wrap.appendChild(prim);
-        det.chips.forEach(([k, val]) => {
+        det.chips.forEach(([label, val]) => {
             const chip = document.createElement('span');
             chip.className = 'ssx-vd-chip';
-            chip.textContent = `${k}: ${val}`;
+            chip.textContent = `${label}: ${val}`;
             wrap.appendChild(chip);
         });
         tdDet.appendChild(wrap);
@@ -427,17 +433,17 @@ function _ssxRenderVariantRows(variants, p) {
             const val = _ssxCleanFloat(ebayInp.value) || 0;
             // Stamp both: adaptProduct reads v.ebayPrice before v.finalPrice,
             // so an edit must win over any earlier auto-stamped ebayPrice.
-            v.finalPrice = val;
-            v.ebayPrice = val;
+            variant.finalPrice = val;
+            variant.ebayPrice = val;
             // Provenance: mark the variant as manually priced so SSPricingApply
             // never overwrites this edit on a later re-price pass (rules-cache
             // refresh, re-render, PREPARE_EBAY_LISTING). Mirrors the parent
             // price handler, which stamps price_source = 'manual' the same way.
-            v.price_source = 'manual';
-            const pr = val - supplier;
-            const prPct = supplier > 0 ? (pr / supplier * 100) : 0;
-            tdProfit.textContent = `${_ssxMoney(pr)} (${prPct.toFixed(1)}%)`;
-            chrome.storage.local.set({ currentProduct: p });
+            variant.price_source = 'manual';
+            const newProfit = val - supplier;
+            const newProfitPct = supplier > 0 ? (newProfit / supplier * 100) : 0;
+            tdProfit.textContent = `${_ssxMoney(newProfit)} (${newProfitPct.toFixed(1)}%)`;
+            chrome.storage.local.set({ currentProduct: product });
         });
         tdEbay.appendChild(ebayInp);
 
@@ -449,8 +455,8 @@ function _ssxRenderVariantRows(variants, p) {
         skuInp.spellcheck = false;
         skuInp.value = sku;
         skuInp.addEventListener('input', () => {
-            v.sku = skuInp.value.trim();
-            chrome.storage.local.set({ currentProduct: p });
+            variant.sku = skuInp.value.trim();
+            chrome.storage.local.set({ currentProduct: product });
         });
         tdSku.appendChild(skuInp);
 
@@ -473,44 +479,45 @@ function _ssxRenderVariantRows(variants, p) {
         delBtn.setAttribute('aria-label', 'Delete variation');
         delBtn.textContent = '✕';
         delBtn.addEventListener('click', () => {
-            const idx = p.variants.indexOf(v);
+            const idx = product.variants.indexOf(variant);
             if (idx === -1) return;
-            p.variants.splice(idx, 1);
-            p.hasVariants = p.variants.length > 1;
-            chrome.storage.local.set({ currentProduct: p }, () => {
-                _ssxRenderVariantRows(p.variants, p);
-                _ssxText('ssx-var-count', `(${p.variants.length})`);
+            product.variants.splice(idx, 1);
+            product.hasVariants = product.variants.length > 1;
+            chrome.storage.local.set({ currentProduct: product }, () => {
+                _ssxRenderVariantRows(product.variants, product);
+                _ssxText('ssx-var-count', `(${product.variants.length})`);
                 if (window.UIHelper?.showToast) window.UIHelper.showToast('Variation removed', 'success');
             });
         });
         tdDel.appendChild(delBtn);
 
-        tr.append(tdImg, tdDet, tdSup, tdEbay, tdProfit, tdSku, tdStock, tdStatus, tdDel);
-        tbody.appendChild(tr);
+        row.append(tdImg, tdDet, tdSup, tdEbay, tdProfit, tdSku, tdStock, tdStatus, tdDel);
+        tbody.appendChild(row);
     });
 }
 
 // ─── Reference-layout renderer (UI only — reuses live nodes/handlers) ─────────
 
-async function _ssxRenderExtended(p) {
-    if (!p) return;
-    const variants = Array.isArray(p.variants) ? p.variants : [];
+/** Fills the editor from the product and connects its buttons. Safe to call again for a new product. */
+async function _ssxRenderExtended(product) {
+    if (!product) return;
+    const variants = Array.isArray(product.variants) ? product.variants : [];
 
     let variantsUpdated = false;
-    const skuParentId = p.sourceId || p.parentAsin || p.asin || p.productId || '';
-    const skuPrefix = window.SSSkuEngine?.prefixFor ? window.SSSkuEngine.prefixFor(p.supplier) : 'AMZ';
-    variants.forEach(v => {
-        if (!v.sku && v.attrs) {
-            v.sku = window.SSSkuEngine
-                ? window.SSSkuEngine.buildReadable(skuParentId, v.attrs, skuPrefix)
-                : (skuParentId + (Object.values(v.attrs || {}).map(a => a?.productName || '').join('-') || ''));
+    const skuParentId = product.sourceId || product.parentAsin || product.asin || product.productId || '';
+    const skuPrefix = window.SSSkuEngine?.prefixFor ? window.SSSkuEngine.prefixFor(product.supplier) : 'AMZ';
+    variants.forEach(variant => {
+        if (!variant.sku && variant.attrs) {
+            variant.sku = window.SSSkuEngine
+                ? window.SSSkuEngine.buildReadable(skuParentId, variant.attrs, skuPrefix)
+                : (skuParentId + (Object.values(variant.attrs || {}).map(option => option?.productName || '').join('-') || ''));
             variantsUpdated = true;
         }
     });
     // Single products: auto-generate the SKU once so the panel always shows an
     // editable value and upload never falls back to an empty SKU.
-    if (!p.ebaySku && variants.length <= 1 && skuParentId && window.SSSkuEngine) {
-        p.ebaySku = window.SSSkuEngine.buildReadable(skuParentId, {}, skuPrefix);
+    if (!product.ebaySku && variants.length <= 1 && skuParentId && window.SSSkuEngine) {
+        product.ebaySku = window.SSSkuEngine.buildReadable(skuParentId, {}, skuPrefix);
         variantsUpdated = true;
     }
     
@@ -518,34 +525,34 @@ async function _ssxRenderExtended(p) {
     // (SSPricingApply → SSPricingCore — same engine the backend verifies with).
     if (window.SSPricingApply) {
         const hashBefore = JSON.stringify({
-            finalPrice: p.finalPrice,
-            ebayPrice: p.ebayPrice,
-            variants: variants.map(v => ({ finalPrice: v.finalPrice, ebayPrice: v.ebayPrice }))
+            finalPrice: product.finalPrice,
+            ebayPrice: product.ebayPrice,
+            variants: variants.map(variant => ({ finalPrice: variant.finalPrice, ebayPrice: variant.ebayPrice }))
         });
 
-        await window.SSPricingApply.applyToProduct(p, p.supplierKey || p.supplier || null);
+        await window.SSPricingApply.applyToProduct(product, product.supplierKey || product.supplier || null);
 
         const hashAfter = JSON.stringify({
-            finalPrice: p.finalPrice,
-            ebayPrice: p.ebayPrice,
-            variants: variants.map(v => ({ finalPrice: v.finalPrice, ebayPrice: v.ebayPrice }))
+            finalPrice: product.finalPrice,
+            ebayPrice: product.ebayPrice,
+            variants: variants.map(variant => ({ finalPrice: variant.finalPrice, ebayPrice: variant.ebayPrice }))
         });
         if (hashBefore !== hashAfter) {
             variantsUpdated = true;
         }
     }
     if (variantsUpdated) {
-        chrome.storage.local.set({ currentProduct: p });
+        chrome.storage.local.set({ currentProduct: product });
     }
 
-    const images = Array.isArray(p.images) ? p.images : [];
-    const mainImg = images[0] || (variants[0] && variants[0].img) || p.mainImage || '';
-    const productId = p.sourceId || p.asin || p.parentAsin || p.productId || '';
-    const isSingle = p.isSingleMode || p.mode === 'single' || variants.length <= 1;
-    const supplierMeta = _ssxSupplierMeta(p.supplier);
+    const images = Array.isArray(product.images) ? product.images : [];
+    const mainImg = images[0] || (variants[0] && variants[0].img) || product.mainImage || '';
+    const productId = product.sourceId || product.asin || product.parentAsin || product.productId || '';
+    const isSingle = product.isSingleMode || product.mode === 'single' || variants.length <= 1;
+    const supplierMeta = _ssxSupplierMeta(product.supplier);
 
     _ssxImg('ssx-head-img', mainImg);
-    _ssxText('ssx-head-title', p.title || 'Product');
+    _ssxText('ssx-head-title', product.title || 'Product');
     const supplierChip = document.getElementById('ssx-head-supplier');
     if (supplierChip) {
         const logo = supplierChip.querySelector('img, svg');
@@ -557,20 +564,20 @@ async function _ssxRenderExtended(p) {
 
     _ssxImg('ssx-sum-img', mainImg);
     _ssxText('ssx-sum-asin', productId || '—');
-    _ssxText('ssx-sum-condition', p.condition || 'New');
+    _ssxText('ssx-sum-condition', product.condition || 'New');
     _ssxText('ssx-sum-varcount', String(variants.length));
 
-    const supplierPrices = variants.map(v => _ssxCleanFloat(v.raw_supplier_price ?? v.price)).filter(n => !isNaN(n));
-    const ebayPrices     = variants.map(v => _ssxCleanFloat(v.finalPrice)).filter(n => !isNaN(n));
-    const stocks         = variants.map(v => parseInt(v.quantity, 10)).filter(n => !isNaN(n));
-    const baseSupplier   = _ssxCleanFloat(p.raw_supplier_price ?? p.price) || (supplierPrices[0] || 0);
-    const baseEbay       = _ssxCleanFloat(p.finalPrice) || (ebayPrices[0] || 0);
-    const avg = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
+    const supplierPrices = variants.map(variant => _ssxCleanFloat(variant.raw_supplier_price ?? variant.price)).filter(price => !isNaN(price));
+    const ebayPrices     = variants.map(variant => _ssxCleanFloat(variant.finalPrice)).filter(price => !isNaN(price));
+    const stocks         = variants.map(variant => parseInt(variant.quantity, 10)).filter(stock => !isNaN(stock));
+    const baseSupplier   = _ssxCleanFloat(product.raw_supplier_price ?? product.price) || (supplierPrices[0] || 0);
+    const baseEbay       = _ssxCleanFloat(product.finalPrice) || (ebayPrices[0] || 0);
+    const avg = arr => arr.length ? arr.reduce((sum, value) => sum + value, 0) / arr.length : 0;
     const avgSupplier = supplierPrices.length ? avg(supplierPrices) : baseSupplier;
     const avgEbay     = ebayPrices.length ? avg(ebayPrices) : baseEbay;
     const avgProfit   = avgEbay - avgSupplier;
     const avgProfitPct = avgSupplier > 0 ? (avgProfit / avgSupplier * 100) : 0;
-    const totalStock  = stocks.length ? stocks.reduce((a, b) => a + b, 0) : (parseInt(p.quantity, 10) || 0);
+    const totalStock  = stocks.length ? stocks.reduce((sum, stock) => sum + stock, 0) : (parseInt(product.quantity, 10) || 0);
 
     _ssxText('ssx-stat-supplier', _ssxMoney(avgSupplier));
     _ssxText('ssx-stat-ebay', _ssxMoney(avgEbay));
@@ -594,16 +601,16 @@ async function _ssxRenderExtended(p) {
         const single = mode === 'single';
         if (singleBlock) singleBlock.style.display = single ? 'block' : 'none';
         if (varBlock) varBlock.style.display = single ? 'none' : 'block';
-        document.querySelectorAll('#ssx-mode-seg .ssx-mode-btn').forEach(b =>
-            b.classList.toggle('active', b.dataset.mode === mode));
+        document.querySelectorAll('#ssx-mode-seg .ssx-mode-btn').forEach(modeBtn =>
+            modeBtn.classList.toggle('active', modeBtn.dataset.mode === mode));
     }
 
     if (isSingle) {
-        const v0 = variants[0] || {};
-        const singleCost = _ssxCleanFloat(v0.raw_supplier_price ?? v0.price ?? baseSupplier) || 0;
+        const firstVariant = variants[0] || {};
+        const singleCost = _ssxCleanFloat(firstVariant.raw_supplier_price ?? firstVariant.price ?? baseSupplier) || 0;
         _ssxText('ssx-single-supplier', _ssxMoney(singleCost));
         const ebayEl = document.getElementById('ssx-single-ebay');
-        const singleEbay = _ssxCleanFloat(v0.finalPrice ?? baseEbay) || 0;
+        const singleEbay = _ssxCleanFloat(firstVariant.finalPrice ?? baseEbay) || 0;
         if (ebayEl && ebayEl.tagName === 'INPUT') {
             ebayEl.value = singleEbay ? singleEbay.toFixed(2) : '';
             // No calculated price → say why, right under the field.
@@ -615,7 +622,7 @@ async function _ssxRenderExtended(p) {
                 ebayEl.parentElement.appendChild(hint);
             }
             if (hint) {
-                hint.textContent = singleEbay ? '' : (_ssxPricingMessage(p) || 'No price calculated — type the eBay price');
+                hint.textContent = singleEbay ? '' : (_ssxPricingMessage(product) || 'No price calculated — type the eBay price');
                 hint.style.display = singleEbay ? 'none' : 'block';
             }
             if (!ebayEl._ssxBound) {
@@ -625,8 +632,8 @@ async function _ssxRenderExtended(p) {
                     const extPrice = document.getElementById('ext-price');
                     if (extPrice) extPrice.value = ebayEl.value.trim();
                     _ssxText('ssx-single-profit', val > 0 ? _ssxMoney(val - singleCost) : '—');
-                    const h = document.getElementById('ssx-single-price-hint');
-                    if (h && val > 0) h.style.display = 'none';
+                    const priceHint = document.getElementById('ssx-single-price-hint');
+                    if (priceHint && val > 0) priceHint.style.display = 'none';
                     if (val > 0) ebayEl.classList.remove('ssx-field-error');
                     _saveExtEdits();
                 });
@@ -639,7 +646,7 @@ async function _ssxRenderExtended(p) {
         _ssxText('ssx-single-profit', singleEbay > 0 ? _ssxMoney(sProfit) : '—');
         const skuEl = document.getElementById('ssx-single-sku');
         if (skuEl) {
-            const skuVal = p.ebaySku || v0.sku || '';
+            const skuVal = product.ebaySku || firstVariant.sku || '';
             if ('value' in skuEl && skuEl.tagName === 'INPUT') {
                 skuEl.value = skuVal;
                 const extSkuFld = document.getElementById('ext-sku');
@@ -656,9 +663,9 @@ async function _ssxRenderExtended(p) {
                 skuEl.textContent = skuVal || '—';
             }
         }
-        _ssxText('ssx-single-stock', `${v0.quantity || p.quantity || 1} · Ready`);
+        _ssxText('ssx-single-stock', `${firstVariant.quantity || product.quantity || 1} · Ready`);
     } else {
-        _ssxRenderVariantRows(variants, p);
+        _ssxRenderVariantRows(variants, product);
     }
     _ssxText('ssx-var-count', `(${variants.length})`);
     applyModeView(isSingle ? 'single' : 'all');
@@ -843,7 +850,7 @@ async function _ssxRenderExtended(p) {
     const autoEditCb = document.getElementById('ssx-autoedit-toggle');
     if (autoEditCb && !autoEditCb._ssxBound) {
         autoEditCb._ssxBound = true;
-        chrome.storage.local.get('autoEditEnabled', d => { autoEditCb.checked = !!d.autoEditEnabled; });
+        chrome.storage.local.get('autoEditEnabled', stored => { autoEditCb.checked = !!stored.autoEditEnabled; });
         autoEditCb.addEventListener('change', () => {
             chrome.storage.local.set({ autoEditEnabled: autoEditCb.checked });
         });
@@ -855,30 +862,57 @@ async function _ssxRenderExtended(p) {
     }
 
     ['ssx-upload-top', 'ssx-upload-bot'].forEach(id => {
-        const b = document.getElementById(id);
-        if (b && !b._ssxBound) { b._ssxBound = true; b.addEventListener('click', _handleSidebarUpload); }
+        const uploadBtn = document.getElementById(id);
+        if (uploadBtn && !uploadBtn._ssxBound) {
+            uploadBtn._ssxBound = true;
+            uploadBtn.addEventListener('click', _handleSidebarUpload);
+        }
     });
     ['ssx-save-draft-top', 'ssx-save-draft-bot'].forEach(id => {
-        const b = document.getElementById(id);
-        if (b && !b._ssxBound) { b._ssxBound = true; b.addEventListener('click', () => { _saveExtEdits(); if (window.UIHelper?.showToast) window.UIHelper.showToast('Draft saved', 'success'); }); }
+        const draftBtn = document.getElementById(id);
+        if (draftBtn && !draftBtn._ssxBound) {
+            draftBtn._ssxBound = true;
+            draftBtn.addEventListener('click', () => {
+                _saveExtEdits();
+                if (window.UIHelper?.showToast) window.UIHelper.showToast('Draft saved', 'success');
+            });
+        }
     });
     ['ssx-preview-top', 'ssx-preview-bot'].forEach(id => {
-        const b = document.getElementById(id);
-        if (b && !b._ssxBound) { b._ssxBound = true; b.addEventListener('click', () => { const sp = document.getElementById('scrape-preview-btn'); if (sp) sp.click(); }); }
+        const previewBtn = document.getElementById(id);
+        if (previewBtn && !previewBtn._ssxBound) {
+            previewBtn._ssxBound = true;
+            previewBtn.addEventListener('click', () => {
+                const panelPreviewBtn = document.getElementById('scrape-preview-btn');
+                if (panelPreviewBtn) panelPreviewBtn.click();
+            });
+        }
     });
     const cancelBtn = document.getElementById('ssx-cancel-btn');
-    if (cancelBtn && !cancelBtn._ssxBound) { cancelBtn._ssxBound = true; cancelBtn.addEventListener('click', () => { const cb = document.getElementById('panel-close-btn'); if (cb) cb.click(); }); }
+    if (cancelBtn && !cancelBtn._ssxBound) {
+        cancelBtn._ssxBound = true;
+        cancelBtn.addEventListener('click', () => {
+            const closeBtn = document.getElementById('panel-close-btn');
+            if (closeBtn) closeBtn.click();
+        });
+    }
     const backBtn = document.getElementById('ssx-back-btn');
-    if (backBtn && !backBtn._ssxBound) { backBtn._ssxBound = true; backBtn.addEventListener('click', () => { const cb = document.getElementById('panel-close-btn'); if (cb) cb.click(); }); }
+    if (backBtn && !backBtn._ssxBound) {
+        backBtn._ssxBound = true;
+        backBtn.addEventListener('click', () => {
+            const closeBtn = document.getElementById('panel-close-btn');
+            if (closeBtn) closeBtn.click();
+        });
+    }
     const copyIdBtn = document.getElementById('ssx-copy-asin');
-    if (copyIdBtn && !copyIdBtn._ssxBound) { copyIdBtn._ssxBound = true; copyIdBtn.addEventListener('click', () => { if (productId) navigator.clipboard?.writeText(productId); }); }
+    if (copyIdBtn && !copyIdBtn._ssxBound) {
+        copyIdBtn._ssxBound = true;
+        copyIdBtn.addEventListener('click', () => {
+            if (productId) navigator.clipboard?.writeText(productId);
+        });
+    }
 }
 
-// ─── Main entry: show extended editor from sidebar state ──────────────────────
-
-// opts.force — render whenever currentProduct exists, regardless of panelSource.
-// Used by the standalone panel.html tab (universal editor); the inline-injected
-// path keeps the panelSource === 'sidebar' guard.
 // ─── Title meter ──────────────────────────────────────────────────────────────
 // Live character count + eBay title tips under the title. Also fixes the
 // counter reading "0 / 80" until the first keystroke: it was only updated by
@@ -888,10 +922,10 @@ function _ssxUpdateTitleMeter() {
     const counter = document.getElementById('ai-title-counter');
     if (!titleEl || !counter || !window.SSTitleQuality) return;
     const text = ('value' in titleEl && titleEl.tagName !== 'DIV' ? titleEl.value : (titleEl.innerText || titleEl.textContent || '')).replace(/\s+/g, ' ').trim();
-    const r = window.SSTitleQuality.check(text);
-    counter.textContent = `${r.counter} characters`;
+    const result = window.SSTitleQuality.check(text);
+    counter.textContent = `${result.counter} characters`;
     counter.classList.remove('ssx-count-ok', 'ssx-count-warn', 'ssx-count-over');
-    counter.classList.add(r.level === 'over' ? 'ssx-count-over' : r.level === 'warn' ? 'ssx-count-warn' : 'ssx-count-ok');
+    counter.classList.add(result.level === 'over' ? 'ssx-count-over' : result.level === 'warn' ? 'ssx-count-warn' : 'ssx-count-ok');
     counter.style.color = '';
 
     let tips = document.getElementById('ssx-title-tips');
@@ -904,11 +938,11 @@ function _ssxUpdateTitleMeter() {
         if (mount) mount.appendChild(tips);
     }
     tips.textContent = '';
-    r.tips.forEach(t => {
-        const li = document.createElement('li');
-        if (t.level === 'block') li.className = 'is-block';
-        li.textContent = t.message;
-        tips.appendChild(li);
+    result.tips.forEach(tip => {
+        const item = document.createElement('li');
+        if (tip.level === 'block') item.className = 'is-block';
+        item.textContent = tip.message;
+        tips.appendChild(item);
     });
 }
 
@@ -924,11 +958,16 @@ function _ssxBindTitleMeter() {
     _ssxUpdateTitleMeter();
 }
 
+// ─── Main entry: show extended editor from sidebar state ──────────────────────
+
+// opts.force — render whenever currentProduct exists, regardless of panelSource.
+// Used by the standalone panel.html tab (universal editor); the inline-injected
+// path keeps the panelSource === 'sidebar' guard.
 async function showSidebarExtended(opts = {}) {
-    const d = await chrome.storage.local.get(['currentProduct', 'panelSource']);
-    if (!d.currentProduct) return;
-    if (opts.force !== true && d.panelSource !== 'sidebar') return;
-    const p = d.currentProduct;
+    const stored = await chrome.storage.local.get(['currentProduct', 'panelSource']);
+    if (!stored.currentProduct) return;
+    if (opts.force !== true && stored.panelSource !== 'sidebar') return;
+    const product = stored.currentProduct;
 
     const wrap = document.getElementById('ss-extended-editor');
     if (!wrap) { console.warn('[showSidebarExtended] #ss-extended-editor not in DOM'); return; }
@@ -945,14 +984,14 @@ async function showSidebarExtended(opts = {}) {
         if (el) el.style.display = 'none';
     });
 
-    const fld = (id, val) => { const el = document.getElementById(id); if (el && val != null) el.value = val; };
-    fld('ext-title', p.title);
-    fld('ext-price', p.finalPrice); // eBay final price — NOT supplier price (upload reads this as final)
-    fld('ext-sku',   p.ebaySku);
-    fld('ext-qty',   p.quantity || 1);
+    const setField = (id, val) => { const el = document.getElementById(id); if (el && val != null) el.value = val; };
+    setField('ext-title', product.title);
+    setField('ext-price', product.finalPrice); // eBay final price — NOT supplier price (upload reads this as final)
+    setField('ext-sku',   product.ebaySku);
+    setField('ext-qty',   product.quantity || 1);
 
     const mainTitle = document.getElementById('ai-generated-title');
-    if (mainTitle && p.title) { mainTitle.textContent = p.title; }
+    if (mainTitle && product.title) { mainTitle.textContent = product.title; }
     _ssxBindTitleMeter();
 
     // Load and populate saved description
@@ -972,10 +1011,10 @@ async function showSidebarExtended(opts = {}) {
                 }
             }
             
-            const scannedAt = p.lastScannedAt || p.scrapedAt || 0;
+            const scannedAt = product.lastScannedAt || product.scrapedAt || 0;
             const storedDescFresh = !scannedAt || (result.selectedDescriptionTimestamp || 0) >= scannedAt;
             const aiDescription = storedDescFresh ? (result.selectedEbayDescription || result.generatedDescription || '') : '';
-            const description = aiDescription || (draft && draft.description) || p.description || '';
+            const description = aiDescription || (draft && draft.description) || product.description || '';
             
             if (description) {
                 // Rich-HTML preview of an untrusted (scraped/templated) description → sanitize (W5).
@@ -1016,7 +1055,7 @@ async function showSidebarExtended(opts = {}) {
         });
     }
 
-    const variations = p.variations || [];
+    const variations = product.variations || [];
     const varWrap = document.getElementById('ext-variations-wrap');
     const varContainer = document.getElementById('ext-variations');
     if (variations.length > 0 && varWrap && varContainer) {
@@ -1034,8 +1073,8 @@ async function showSidebarExtended(opts = {}) {
             (dim.values || []).forEach(val => {
                 const chip = document.createElement('span');
                 chip.textContent = val;
-                const isSelected = p.selectedVariation &&
-                    Object.values(p.selectedVariation).some(v => String(v).toLowerCase() === String(val).toLowerCase());
+                const isSelected = product.selectedVariation &&
+                    Object.values(product.selectedVariation).some(selected => String(selected).toLowerCase() === String(val).toLowerCase());
                 chip.style.cssText = `padding:2px 10px;border-radius:12px;font-size:11px;border:1px solid ${isSelected ? 'var(--ss-green,#22c55e)' : 'var(--ss-border,#334155)'};background:var(--ss-bg,#0f172a);color:${isSelected ? 'var(--ss-green,#22c55e)' : 'var(--ss-muted,#94a3b8)'};`;
                 chips.appendChild(chip);
             });
@@ -1044,7 +1083,7 @@ async function showSidebarExtended(opts = {}) {
         });
     }
 
-    const specs = p.specs || p.specifications || {};
+    const specs = product.specs || product.specifications || {};
     const specKeys = Object.keys(specs);
     const specWrap = document.getElementById('ext-specs-wrap');
     const specContainer = document.getElementById('ext-specs');
@@ -1103,7 +1142,7 @@ async function showSidebarExtended(opts = {}) {
         newBtn.addEventListener('click', _handleSidebarUpload);
     }
 
-    await _ssxRenderExtended(p);
+    await _ssxRenderExtended(product);
 }
 
 // Explicit window exposure. Required: the bundler treeshakes side-effect-free

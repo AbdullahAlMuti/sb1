@@ -1,4 +1,23 @@
-// ebay-snipping-extension/content_scripts/walmart_injector.js
+// walmart_injector.js — content script for Walmart product pages.
+//
+// Contents, in file order (search for the name in brackets):
+//   1. HTML cleaning                                 [_ssSanitizeHtml]
+//   2. Inserting the panel into the page             [injectUI]
+//   3. Product details: scraping and pop-up          [scrapeProductDetails]
+//   4. Finding full-size product images              [WalmartImageExtractor]
+//   5. Scraping the whole product                    [scrapeCompleteProductData]
+//   6. Progress overlay and pricing                  [showScrapeOverlay]
+//   7. Messages from the side panel and background   [extractImages]
+//   8. Title, watermark and image gallery            [scrapeAndDisplayImages]
+//   9. Panel buttons and fields                      [addEventListenersToPanel]
+//  10. Titles and downloading images                 [createTitleRowWithAnimation]
+//  11. Start-up                                      [initializeApp]
+//  12. Price calculator                              [openCalculator]
+//  13. Export, Google Sheets and SKUs                [getProductDataForExport]
+//  14. Restart when the address changes              [startExtension]
+//
+// common/panel-extended.js calls some of these functions by name, so the
+// top-level names in this file must not change.
 
 let uiInjected = false;
 
@@ -2834,90 +2853,6 @@ const downloadImagesAsZip = (images) => {
 
 
 
-// Helper function to inject inline buttons
-const injectInlineButtons = () => {
-    // 1. Walmart Search Results
-    const searchTiles = document.querySelectorAll('div[data-item-id], [data-testid="list-view"] [data-testid="item-card"], [data-testid="grid-view"] [data-testid="item-card"]');
-    searchTiles.forEach(tile => {
-        if (tile.querySelector('.sellersuit-btn-marker')) return;
-
-        const linkEl = tile.querySelector('a[href*="/ip/"]');
-        if (!linkEl) return;
-
-        let targetUrl = linkEl.href;
-        if (!targetUrl.startsWith('http')) {
-            targetUrl = window.location.origin + linkEl.getAttribute('href');
-        }
-        targetUrl = targetUrl.includes('#') ? targetUrl.split('#')[0] + '#sellersuit_auto_list=true' : targetUrl + '#sellersuit_auto_list=true';
-
-        const wrapper = document.createElement('div');
-        wrapper.className = 'sellersuit-btn-wrapper';
-        wrapper.style.cssText = 'position: static; display: block; margin: 8px 0 0 0; padding: 6px 8px; border-radius: 6px;';
-
-        const btn = document.createElement('a');
-        btn.className = 'sellersuit-btn-marker';
-        btn.href = targetUrl;
-        btn.target = '_blank';
-        btn.innerHTML = `
-            <span aria-hidden="true" style="display:inline-flex;align-items:baseline;margin-right:8px;font-weight:900;font-size:14px;line-height:1;letter-spacing:-0.02em;">
-                <span style="color: #E53238;">e</span><span style="color: #0064D2;">b</span><span style="color: #F5AF02;">a</span><span style="color: #86B817;">y</span>
-            </span>
-            <span style="font-weight:600;">List on eBay</span>
-        `;
-        btn.style.cssText = 'display: inline-block; padding: 6px 12px; border-radius: 5px; background: #0654ba; color: #fff; text-decoration: none; cursor: pointer; border: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-weight: 600; font-size: 13px; transition: opacity 0.2s;';
-        
-        btn.addEventListener('mouseenter', () => btn.style.opacity = '0.9');
-        btn.addEventListener('mouseleave', () => btn.style.opacity = '1.0');
-
-        // wrapper.appendChild(btn);
-        // tile.appendChild(wrapper);
-    });
-
-    // 2. Walmart Product Page
-    const isProductPage = !!document.querySelector('h1[itemprop="name"], .prod-ProductTitle, [data-testid="product-title"]') || 
-                          !!document.querySelector('[data-testid="buy-box-container"], #buy-box-container, [data-automation="buybox"]');
-    if (isProductPage) {
-        const buyBox = document.querySelector('[data-testid="buy-box-container"], #buy-box-container, [data-automation="buybox"], .prod-product-cta-add-to-cart, .add-to-cart-section');
-        if (buyBox && !document.getElementById('initial-list-button-container')) {
-            const wrapper = document.createElement('div');
-            wrapper.id = 'initial-list-button-container';
-            wrapper.className = 'sellersuit-btn-wrapper';
-            wrapper.style.cssText = 'position: static; display: block; margin: 8px 0 16px 0; padding: 6px 8px; border-radius: 6px;';
-
-            const btn = document.createElement('button');
-            btn.id = 'initial-list-button';
-            btn.className = 'sellersuit-btn-marker';
-            btn.type = 'button';
-            btn.innerHTML = `
-                <span aria-hidden="true" style="display:inline-flex;align-items:baseline;margin-right:10px;font-weight:900;font-size:16px;line-height:1;letter-spacing:-0.02em;">
-                    <span style="color: #E53238;">e</span><span style="color: #0064D2;">b</span><span style="color: #F5AF02;">a</span><span style="color: #86B817;">y</span>
-                </span>
-                <span style="font-weight:600;">List it</span>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-left:8px;opacity:0.75;">
-                    <path d="M5 12h14M12 5l7 7-7 7"/>
-                </svg>
-            `;
-            btn.style.cssText = 'display: inline-block; padding: 6px 12px; border-radius: 5px; background: #0654ba; color: #fff; text-decoration: none; cursor: pointer; border: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-weight: 600; font-size: 13px; transition: opacity 0.2s;';
-
-            btn.addEventListener('mouseenter', () => btn.style.opacity = '0.9');
-            btn.addEventListener('mouseleave', () => btn.style.opacity = '1.0');
-
-            btn.addEventListener('click', () => {
-                chrome.runtime.sendMessage({ action: 'OPEN_SIDE_PANEL' });
-                wrapper.style.display = 'none';
-            });
-
-            // wrapper.appendChild(btn);
-
-            // if (document.getElementById('snipe-root-wrapper')) {
-            //     wrapper.style.display = 'none';
-            // }
-
-            // buyBox.prepend(wrapper);
-        }
-    }
-};
-
 // Helper to wait until the product page is fully loaded and scannable
 const waitForProductPageReady = (checkReady, callback) => {
     if (checkReady()) {
@@ -2973,22 +2908,7 @@ const initializeApp = () => {
         history.replaceState(null, null, window.location.pathname + newSearch + newHash);
     }
 
-    // Call inline button injection immediately
-    injectInlineButtons();
-
-    // Set up MutationObserver to dynamically watch for lazy-loaded results
-    const observer = new MutationObserver((mutations) => {
-        const hasNewElements = mutations.some(m => m.addedNodes.length > 0 && Array.from(m.addedNodes).some(n => n.nodeType === Node.ELEMENT_NODE));
-        if (hasNewElements) {
-            injectInlineButtons();
-        }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-
-    // Periodic polling as fallback
-    setInterval(injectInlineButtons, 1500);
-
-    console.log('✅ eBay Lister extension initialized with inline button injection for Walmart.');
+    console.log('✅ eBay Lister extension initialized for Walmart.');
 };
 
 // Calculator Functions

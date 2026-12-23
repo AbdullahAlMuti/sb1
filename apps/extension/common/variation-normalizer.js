@@ -8,7 +8,7 @@ window.SSVariationNormalizer = (() => {
   const SEP = '\u001f';
   // Directional marks, zero-width chars, soft hyphen, word joiner, BOM all
   // survive copy from Amazon swatch labels and break combination-key equality.
-  const INVISIBLE = /[​-‏‪-‮­⁠﻿]/g;
+  const INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u00ad\u2060\ufeff]/g;
 
   function _text(value) {
     if (value == null) return '';

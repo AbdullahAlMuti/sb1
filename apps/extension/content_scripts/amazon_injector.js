@@ -2,6 +2,26 @@
 // 📦 AMAZON INJECTOR - OPTIMIZED
 // Content script for Amazon product pages
 // Uses centralized config and performance utilities
+//
+// Contents, in file order (search for the name in brackets):
+//   1. HTML cleaning, debounce, throttle, cache      [_ssSanitizeHtml]
+//   2. Scraping the whole product with variations    [scrapeCompleteProductData]
+//   3. Inserting the panel into the page             [injectUI]
+//   4. Product details: scraping and pop-up          [scrapeFullProductData]
+//   5. Finding full-size product images              [AmazonImageExtractor]
+//   6. Comparing the old and v2 image results        [runV2Comparison]
+//   7. Title, watermark and image gallery            [scrapeAndDisplayImages]
+//   8. Panel buttons and fields                      [addEventListenersToPanel]
+//   9. AI titles                                     [generateAiTitle]
+//  10. Downloading images                            [downloadAllImages]
+//  11. Price calculator                              [openCalculator]
+//  12. Export, Google Sheets and SKUs                [getProductDataForExport]
+//  13. Start-up                                      [initializeApp]
+//  14. Messages from the side panel and background   [SCRAPE_PRODUCT_DATA]
+//  15. Restart when the address changes              [startExtension]
+//
+// common/panel-extended.js calls some of these functions by name, so the
+// top-level names in this file must not change.
 // ═══════════════════════════════════════════════════════════
 
 // State management
@@ -318,11 +338,6 @@ const selectTitleRow = (row) => {
     }
 };
 
-// ═══════════════════════════════════════════════════════════
-// 🎯 TITLE DISPLAY - Titles are now shown ONLY in the panel's .titles-panel
-// The inline injection code has been removed to keep titles within the panel
-// ═══════════════════════════════════════════════════════════
-
 // **IMPROVED** Function to inject the main UI panel
 const injectUI = async ({ fromSidebar = false, sidebarImages = [] } = {}) => {
     if (uiInjected) return;
@@ -331,7 +346,6 @@ const injectUI = async ({ fromSidebar = false, sidebarImages = [] } = {}) => {
     // The "Action" (clicking list) will be blocked by background.js if not logged in,
     // which will then trigger the redirect to login page.
     const storage = await chrome.storage.local.get('saasToken');
-    // if (!storage.saasToken) { ... } // Removed
 
     // Prevent duplicate injection
     if (document.getElementById('snipe-root-wrapper')) return;
@@ -4142,9 +4156,6 @@ const downloadImagesAsZip = (images) => {
 
 
 
-// This function contains the original core logic of the extension.
-// [Deleted old initializeApp]
-
 // Calculator Functions
 function openCalculator() {
     console.log('🔍 Opening calculator...');
@@ -4975,7 +4986,6 @@ window.forceLoadExtension = function () {
         existingButton.remove();
     }
 
-    injectInlineButtons();
     console.log('✅ List to eBay button created!');
 };
 
@@ -5003,100 +5013,6 @@ window.debugAmazonPage = function () {
     });
 
     return elements;
-};
-
-// Helper function to inject inline buttons
-const injectInlineButtons = () => {
-    // 1. Amazon Search Results
-    const searchCards = document.querySelectorAll('div.s-card-container');
-    searchCards.forEach(card => {
-        if (card.querySelector('.sellersuit-btn-marker')) return;
-
-        const linkEl = card.querySelector('a[href*="/dp/"], a[href*="/gp/"]');
-        if (!linkEl) return;
-
-        let targetUrl = linkEl.href;
-        if (!targetUrl.startsWith('http')) {
-            targetUrl = window.location.origin + linkEl.getAttribute('href');
-        }
-        targetUrl = targetUrl.includes('#') ? targetUrl.split('#')[0] + '#sellersuit_auto_list=true' : targetUrl + '#sellersuit_auto_list=true';
-
-        const wrapper = document.createElement('div');
-        wrapper.className = 'sellersuit-btn-wrapper';
-        wrapper.style.cssText = 'position: static; display: block; margin: 8px 0 0 0; padding: 6px 8px; border-radius: 6px;';
-
-        const btn = document.createElement('a');
-        btn.className = 'sellersuit-btn-marker';
-        btn.href = targetUrl;
-        btn.target = '_blank';
-        btn.innerHTML = `
-            <span aria-hidden="true" style="display:inline-flex;align-items:baseline;margin-right:8px;font-weight:900;font-size:14px;line-height:1;letter-spacing:-0.02em;">
-                <span style="color: #E53238;">e</span><span style="color: #0064D2;">b</span><span style="color: #F5AF02;">a</span><span style="color: #86B817;">y</span>
-            </span>
-            <span style="font-weight:600;">List on eBay</span>
-        `;
-        btn.style.cssText = 'display: inline-block; padding: 6px 12px; border-radius: 5px; background: #0654ba; color: #fff; text-decoration: none; cursor: pointer; border: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-weight: 600; font-size: 13px; transition: opacity 0.2s;';
-        
-        btn.addEventListener('mouseenter', () => btn.style.opacity = '0.9');
-        btn.addEventListener('mouseleave', () => btn.style.opacity = '1.0');
-
-        // wrapper.appendChild(btn);
-        // card.appendChild(wrapper);
-    });
-
-    // 2. Amazon Product Page
-    const isProductPage = !!document.getElementById('productTitle') || !!document.getElementById('dp-container') || !!document.querySelector('#buybox, #desktop_buybox');
-    if (isProductPage) {
-        const buyBox = document.querySelector('#buybox, #desktop_buybox, #rightCol, #centerCol');
-        if (buyBox) {
-            const parent = buyBox.parentNode;
-            if (parent && !document.getElementById('initial-list-button-container')) {
-                const wrapper = document.createElement('div');
-                wrapper.id = 'initial-list-button-container';
-                wrapper.className = 'sellersuit-btn-wrapper';
-                wrapper.style.cssText = 'position: static; display: block; margin: 8px 0 16px 0; padding: 6px 8px; border-radius: 6px;';
-
-                const btn = document.createElement('button');
-                btn.id = 'initial-list-button';
-                btn.className = 'sellersuit-btn-marker';
-                btn.type = 'button';
-                btn.innerHTML = `
-                    <span aria-hidden="true" style="display:inline-flex;align-items:baseline;margin-right:10px;font-weight:900;font-size:16px;line-height:1;letter-spacing:-0.02em;">
-                        <span style="color: #E53238;">e</span><span style="color: #0064D2;">b</span><span style="color: #F5AF02;">a</span><span style="color: #86B817;">y</span>
-                    </span>
-                    <span style="font-weight:600;">List it</span>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-left:8px;opacity:0.75;">
-                        <path d="M5 12h14M12 5l7 7-7 7"/>
-                    </svg>
-                `;
-                btn.style.cssText = 'display: inline-block; padding: 6px 12px; border-radius: 5px; background: #0654ba; color: #fff; text-decoration: none; cursor: pointer; border: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-weight: 600; font-size: 13px; transition: opacity 0.2s;';
-
-                btn.addEventListener('mouseenter', () => btn.style.opacity = '0.9');
-                btn.addEventListener('mouseleave', () => btn.style.opacity = '1.0');
-
-                btn.addEventListener('click', () => {
-                    chrome.runtime.sendMessage({ action: 'OPEN_SIDE_PANEL' });
-                    wrapper.style.display = 'none';
-                });
-
-                // wrapper.appendChild(btn);
-
-                // if (document.getElementById('snipe-root-wrapper')) {
-                //     wrapper.style.display = 'none';
-                // }
-
-                // if (buyBox.id === 'buybox' || buyBox.id === 'desktop_buybox') {
-                //     parent.insertBefore(wrapper, buyBox);
-                //     console.log('[Amazon Injector] Injected inline button before buy box element:', buyBox.id);
-                // } else {
-                //     buyBox.prepend(wrapper);
-                //     console.log('[Amazon Injector] Injected inline button at the top of column:', buyBox.id || buyBox.className);
-                // }
-            }
-        } else {
-            console.log('[Amazon Injector] Product page detected but buyBox element not found.');
-        }
-    }
 };
 
 // Helper to wait until the product page is fully loaded and scannable
@@ -5142,22 +5058,7 @@ const initializeApp = async () => {
         history.replaceState(null, null, window.location.pathname + newSearch + newHash);
     }
 
-    // Call inline button injection immediately
-    injectInlineButtons();
-
-    // Set up MutationObserver to dynamically watch for lazy-loaded results
-    const observer = new MutationObserver((mutations) => {
-        const hasNewElements = mutations.some(m => m.addedNodes.length > 0 && Array.from(m.addedNodes).some(n => n.nodeType === Node.ELEMENT_NODE));
-        if (hasNewElements) {
-            injectInlineButtons();
-        }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-
-    // Periodic polling as fallback
-    setInterval(injectInlineButtons, 1500);
-
-    console.log('✅ eBay Lister extension initialized with inline button injection.');
+    console.log('✅ eBay Lister extension initialized.');
 };
 
 // ─── _applyPricingToProduct ──────────────────────────────────────────────────

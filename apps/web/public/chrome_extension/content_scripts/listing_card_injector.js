@@ -31,16 +31,17 @@
 
   // ─── Utilities ────────────────────────────────────────────────────────────
   function debounce(fn, ms) {
-    let t;
-    return function (...args) { clearTimeout(t); t = setTimeout(() => fn.apply(this, args), ms); };
+    let timer;
+    return function (...args) { clearTimeout(timer); timer = setTimeout(() => fn.apply(this, args), ms); };
   }
 
   function safeText(el) {
     return el ? (el.textContent || el.innerText || '').trim() : '';
   }
 
-  function escHtml(s) {
-    return String(s || '')
+  /** Escapes text for use inside the HTML strings built below. */
+  function escHtml(value) {
+    return String(value || '')
       .replace(/&/g, '&amp;').replace(/</g, '&lt;')
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
@@ -69,9 +70,10 @@
     return CardCore.getMarketplace(location.hostname);
   }
 
+  // Amazon's search id from the address bar; its offers request expects it.
   function getQid() {
-    const m = /[?&]qid=(\d+)/.exec(location.search);
-    return m ? m[1] : '';
+    const qidMatch = /[?&]qid=(\d+)/.exec(location.search);
+    return qidMatch ? qidMatch[1] : '';
   }
 
   // ─── Read UPC from DOM (Grabley's B() function) ───────────────────────────
@@ -82,16 +84,16 @@
       const labelEl = entries[i].querySelector('th') || entries[i].querySelector('.prodDetSectionLabel');
       const valEl   = entries[i].querySelector('.prodDetAttrValue') || entries[i].querySelector('td');
       if (labelEl && valEl && labelEl.textContent.trim().toLowerCase() === 'upc') {
-        const v = valEl.textContent.trim().split(/\s+/)[0];
-        if (/^\d{6,14}$/.test(v)) return v;
+        const upc = valEl.textContent.trim().split(/\s+/)[0];
+        if (/^\d{6,14}$/.test(upc)) return upc;
       }
     }
     const rows = (root || document).querySelectorAll('tr');
     for (let i = 0; i < rows.length; i++) {
       const cells = rows[i].querySelectorAll('td, th');
       if (cells.length >= 2 && cells[0].textContent.trim().toLowerCase() === 'upc') {
-        const v = cells[1].textContent.trim().split(/\s+/)[0];
-        if (/^\d{6,14}$/.test(v)) return v;
+        const upc = cells[1].textContent.trim().split(/\s+/)[0];
+        if (/^\d{6,14}$/.test(upc)) return upc;
       }
     }
     return '';
@@ -109,14 +111,14 @@
       const labelEl = entries[i].querySelector('th') || entries[i].querySelector('.prodDetSectionLabel');
       const valEl   = entries[i].querySelector('.prodDetAttrValue') || entries[i].querySelector('td');
       if (labelEl && valEl && BRAND_LABELS.includes(labelEl.textContent.trim().toLowerCase())) {
-        const v = valEl.textContent.trim();
-        if (v && v.toLowerCase() !== 'does not apply') return v;
+        const brand = valEl.textContent.trim();
+        if (brand && brand.toLowerCase() !== 'does not apply') return brand;
       }
     }
 
     // 2. .po-brand (product overview table)
     const poBrand = doc.querySelector('.po-brand .a-span9, .po-brand td:last-child');
-    if (poBrand) { const t = safeText(poBrand); if (t) return t; }
+    if (poBrand) { const brand = safeText(poBrand); if (brand) return brand; }
 
     // 3. #bylineInfo
     const byline = doc.querySelector('#bylineInfo');
@@ -132,7 +134,7 @@
 
     // 4. #brand anchor
     const brandEl = doc.querySelector('#brand');
-    if (brandEl) { const t = safeText(brandEl); if (t) return t; }
+    if (brandEl) { const brand = safeText(brandEl); if (brand) return brand; }
 
     return '';
   }
@@ -143,7 +145,7 @@
       const { url, onResult } = _fetchQueue.shift();
       _fetchActive++;
       fetch(url, { credentials: 'include', signal: _fetchAbortCtrl.signal })
-        .then(function (r) { return r.ok ? r.text() : null; })
+        .then(function (response) { return response.ok ? response.text() : null; })
         .then(function (html) { if (html) onResult(html); })
         .catch(function () {})
         .finally(function () { _fetchActive--; drainFetchQueue(); });
@@ -167,6 +169,7 @@
       if (!document.contains(wrapperEl)) return;
       const doc = new DOMParser().parseFromString(html, 'text/html');
 
+      // One dropdown option per unit, so the number of options is the seller's stock.
       function sellerQty(offerEl) {
         const opts = offerEl.querySelectorAll('[id^="aod-offer-qty-component-"] .aod-qty-option');
         return opts.length === 0 ? 1 : opts.length;
@@ -175,8 +178,8 @@
       let totalQty = 0, sellerCount = 0;
       const pinned = doc.querySelector('#aod-pinned-offer');
       if (pinned) { totalQty += sellerQty(pinned); sellerCount++; }
-      doc.querySelectorAll('#aod-offer-list #aod-offer').forEach(function (o) {
-        totalQty += sellerQty(o); sellerCount++;
+      doc.querySelectorAll('#aod-offer-list #aod-offer').forEach(function (offerEl) {
+        totalQty += sellerQty(offerEl); sellerCount++;
       });
 
       if (totalQty <= 0) return;
@@ -189,8 +192,8 @@
   // Helper to dynamically update links inside the card wrapper once the title is resolved
   function updateCardLinks(wrapperEl, title) {
     if (!title) return;
-    wrapperEl.querySelectorAll('a.sb1c-link-a').forEach(function (a) {
-      const svg = a.querySelector('svg');
+    wrapperEl.querySelectorAll('a.sb1c-link-a').forEach(function (link) {
+      const svg = link.querySelector('svg');
       if (!svg) return;
       const classes = svg.className.baseVal || svg.className || '';
       
@@ -218,8 +221,8 @@
       }
 
       if (newHref !== '#') {
-        a.setAttribute('href', newHref);
-        a.setAttribute('title', btnTitle);
+        link.setAttribute('href', newHref);
+        link.setAttribute('title', btnTitle);
       }
     });
   }
@@ -305,11 +308,11 @@
     amazon: {
       marketplace: 'amazon',
       matchListingPage() {
-        const p = location.pathname, q = location.search;
+        const path = location.pathname, query = location.search;
         return (
-          /^\/s(\/|$|\?)/.test(p) || /^\/b(\/|$|\?)/.test(p) ||
-          /gp\/browse/.test(p) || /\/stores\//.test(p) ||
-          /\/Best-Sellers-/.test(p) || q.includes('&k=') || q.includes('?k=')
+          /^\/s(\/|$|\?)/.test(path) || /^\/b(\/|$|\?)/.test(path) ||
+          /gp\/browse/.test(path) || /\/stores\//.test(path) ||
+          /\/Best-Sellers-/.test(path) || query.includes('&k=') || query.includes('?k=')
         );
       },
 
@@ -407,19 +410,19 @@
         const titleSection = document.querySelector('#titleSection');
         if (titleSection && insertAfter(titleSection.parentElement || titleSection)) return;
         if (insertAfter(document.querySelector('#productTitle'))) return;
-        const fb = document.querySelector('#feature-bullets');
-        if (fb?.parentNode) { fb.parentNode.insertBefore(wrapper, fb); return; }
-        const cc = document.querySelector('#centerCol');
-        if (cc) cc.insertBefore(wrapper, cc.firstChild);
+        const featureBullets = document.querySelector('#feature-bullets');
+        if (featureBullets?.parentNode) { featureBullets.parentNode.insertBefore(wrapper, featureBullets); return; }
+        const centerColumn = document.querySelector('#centerCol');
+        if (centerColumn) centerColumn.insertBefore(wrapper, centerColumn.firstChild);
       },
     },
 
     walmart: {
       marketplace: 'walmart',
       matchListingPage() {
-        const p = location.pathname;
+        const path = location.pathname;
         return (
-          /^\/search(\/|$|\?)/.test(p) || /^\/browse(\/|$)/.test(p) || /^\/cp\//.test(p) ||
+          /^\/search(\/|$|\?)/.test(path) || /^\/browse(\/|$)/.test(path) || /^\/cp\//.test(path) ||
           location.search.includes('?q=') || location.search.includes('&q=')
         );
       },
@@ -460,12 +463,12 @@
           el.querySelector('[data-automation-id="product-stock-status"]')
         );
         if (fulfillEl) {
-          const t = safeText(fulfillEl);
-          const n = t.match(/only\s+(\d+)\s+left/i) || t.match(/(\d+)\s+left/i);
-          if (n) stockQty = n[1];
-          else if (/out\s+of\s+stock/i.test(t)) stockQty = 'Out';
-          else if (/limited/i.test(t)) stockQty = 'Limited';
-          else if (t) stockQty = 'In Stock';
+          const stockText = safeText(fulfillEl);
+          const leftMatch = stockText.match(/only\s+(\d+)\s+left/i) || stockText.match(/(\d+)\s+left/i);
+          if (leftMatch) stockQty = leftMatch[1];
+          else if (/out\s+of\s+stock/i.test(stockText)) stockQty = 'Out';
+          else if (/limited/i.test(stockText)) stockQty = 'Limited';
+          else if (stockText) stockQty = 'In Stock';
         }
         return {
           supplier: 'walmart', productId, title: safeText(titleEl),
@@ -509,12 +512,12 @@
         let stockQty = '';
         const availEl = document.querySelector('[data-automation-id="fulfillment-badge"], [data-testid="product-availability"]');
         if (availEl) {
-          const t = safeText(availEl);
-          const n = t.match(/only\s+(\d+)\s+left/i) || t.match(/(\d+)\s+left/i);
-          if (n) stockQty = n[1];
-          else if (/out\s+of\s+stock/i.test(t)) stockQty = 'Out';
-          else if (/limited/i.test(t)) stockQty = 'Limited';
-          else if (t) stockQty = 'In Stock';
+          const stockText = safeText(availEl);
+          const leftMatch = stockText.match(/only\s+(\d+)\s+left/i) || stockText.match(/(\d+)\s+left/i);
+          if (leftMatch) stockQty = leftMatch[1];
+          else if (/out\s+of\s+stock/i.test(stockText)) stockQty = 'Out';
+          else if (/limited/i.test(stockText)) stockQty = 'Limited';
+          else if (stockText) stockQty = 'In Stock';
         }
         return {
           supplier: 'walmart', productId, title: safeText(titleEl),
@@ -539,8 +542,8 @@
         }
         if (insertAfter(document.querySelector('div > section > [itemprop="name"]'))) return;
         if (insertAfter(document.querySelector('h1.prod-ProductTitle') || document.querySelector('h1[itemprop="name"]'))) return;
-        const ts = document.querySelector('[data-testid="product-title"], [data-automation-id="product-title"]');
-        if (ts) insertAfter(ts.closest('section') || ts);
+        const titleEl = document.querySelector('[data-testid="product-title"], [data-automation-id="product-title"]');
+        if (titleEl) insertAfter(titleEl.closest('section') || titleEl);
       },
     },
 
@@ -597,6 +600,8 @@
           return hasTitleLink || hasCommerceText;
         }
 
+        // Climbs from the link while the parent still holds only a few products, so
+        // the result is the product's own card and not the whole results grid.
         function findProductCard(node) {
           let current = node;
           let best = null;
@@ -743,7 +748,7 @@
             : safeText(document.querySelector('[class*="price"]'));
         const seller = scraped?.seller?.name || '';
         const shipping = scraped?.shipping?.text || '';
-        const stockQty = Array.isArray(scraped?.variants) && scraped.variants.some(v => v.quantity > 0)
+        const stockQty = Array.isArray(scraped?.variants) && scraped.variants.some(variant => variant.quantity > 0)
           ? 'In Stock'
           : '';
 
@@ -807,14 +812,14 @@
       marketplace: 'ebay',
 
       matchListingPage() {
-        const p = location.pathname;
+        const path = location.pathname;
         return (
-          p === '/' ||
-          p === '/index.html' ||
-          /^\/sch\b/i.test(p) ||
-          /^\/b\b/i.test(p) ||
-          /^\/str\b/i.test(p) ||
-          /^\/deals\b/i.test(p)
+          path === '/' ||
+          path === '/index.html' ||
+          /^\/sch\b/i.test(path) ||
+          /^\/b\b/i.test(path) ||
+          /^\/str\b/i.test(path) ||
+          /^\/deals\b/i.test(path)
         );
       },
 
@@ -1017,9 +1022,9 @@
     if (key === 'amazon' && !data.stockQty) {
       qtyDisplay = '#'; qtyStyle = 'font-style:italic;color:#888;';
     } else {
-      const v = data.stockQty || '–';
-      qtyDisplay = v;
-      qtyStyle = /out/i.test(v) ? 'color:#d00;' : /stock|limited/i.test(v) ? 'color:#007600;' : '';
+      const stockText = data.stockQty || '–';
+      qtyDisplay = stockText;
+      qtyStyle = /out/i.test(stockText) ? 'color:#d00;' : /stock|limited/i.test(stockText) ? 'color:#007600;' : '';
     }
     const qtyRow = '<div class="sb1c-row">' +
       '<b>Qty:</b>' +
@@ -1092,6 +1097,7 @@
   }
 
   // ─── Actions ──────────────────────────────────────────────────────────────
+  /** Sends a message to the background script; throws when it answers ok: false. */
   async function sendRuntimeMessage(message) {
     const response = await chrome.runtime.sendMessage(message);
     if (response && response.ok === false) {
@@ -1100,6 +1106,7 @@
     return response;
   }
 
+  /** "List Now": opens the side panel on a product page, or opens the product in a new tab. */
   async function handleUpload(wrapperEl, data) {
     const supplierKey = getSupplierKey();
     const config = supplierKey ? SUPPLIERS[supplierKey] : null;
@@ -1114,8 +1121,8 @@
           chrome.runtime.sendMessage({ action: 'DOM_READY_AUTO_SCAN' });
         }, 100);
         setStatus(wrapperEl, 'success', 'Sidebar opened ✓');
-      } catch (e) {
-        setStatus(wrapperEl, 'error', e?.message || 'Failed to open sidebar');
+      } catch (err) {
+        setStatus(wrapperEl, 'error', err?.message || 'Failed to open sidebar');
       }
       setTimeout(() => setStatus(wrapperEl, '', ''), 3500);
     } else {
@@ -1132,22 +1139,23 @@
           await sendRuntimeMessage({ action: 'OPEN_SIDE_PANEL' });
           chrome.storage.local.set({ autoScanActive: true });
         } else {
-          await new Promise(r => chrome.storage.local.set({ autoScanActive: true }, r));
+          await new Promise(resolve => chrome.storage.local.set({ autoScanActive: true }, resolve));
         }
         await sendRuntimeMessage({ action: 'AUTO_LIST_NEW_TAB', url: targetUrl, skipSidePanelOpen: isAliExpress });
         setStatus(wrapperEl, 'success', 'Opening product page ✓');
-      } catch (e) {
-        setStatus(wrapperEl, 'error', e?.message || 'Navigation failed');
+      } catch (err) {
+        setStatus(wrapperEl, 'error', err?.message || 'Navigation failed');
       }
       setTimeout(() => setStatus(wrapperEl, '', ''), 3500);
     }
   }
 
+  /** "+ Bulk": adds the product to the stored bulk queue once. */
   async function handleAddToBulk(wrapperEl, data) {
     setStatus(wrapperEl, 'loading', 'Adding…');
     const key = data.supplier + ':' + (data.productId || data.url);
     try {
-      const stored = await new Promise(r => chrome.storage.local.get(['sb1BulkQueue'], r));
+      const stored = await new Promise(resolve => chrome.storage.local.get(['sb1BulkQueue'], resolve));
       const queue  = Array.isArray(stored.sb1BulkQueue) ? stored.sb1BulkQueue : [];
       if (queue.some(item => item._key === key)) {
         setStatus(wrapperEl, 'success', 'Already queued');
@@ -1158,7 +1166,7 @@
         image: data.image || '', supplier: data.supplier,
         sourceId: data.productId || '', upc: data.upc || '', addedAt: Date.now(),
       });
-      await new Promise(r => chrome.storage.local.set({ sb1BulkQueue: queue }, r));
+      await new Promise(resolve => chrome.storage.local.set({ sb1BulkQueue: queue }, resolve));
       setStatus(wrapperEl, 'success', 'Added ✓ (' + queue.length + ' queued)');
     } catch (e) { setStatus(wrapperEl, 'error', 'Failed to add'); }
     setTimeout(() => setStatus(wrapperEl, '', ''), 2500);
@@ -1167,38 +1175,38 @@
   // ─── Wire up events ───────────────────────────────────────────────────────
   function wireCard(wrapper, data) {
     // Intercept mousedown and mouseup in capture phase to block Amazon's grid navigation hijack
-    wrapper.addEventListener('mousedown', function (e) {
-      e.stopPropagation();
+    wrapper.addEventListener('mousedown', function (event) {
+      event.stopPropagation();
     }, true);
 
-    wrapper.addEventListener('mouseup', function (e) {
-      e.stopPropagation();
+    wrapper.addEventListener('mouseup', function (event) {
+      event.stopPropagation();
     }, true);
 
     // Intercept click in capture phase to handle actions and block page-level click listeners
-    wrapper.addEventListener('click', function (e) {
-      e.stopPropagation();
+    wrapper.addEventListener('click', function (event) {
+      event.stopPropagation();
 
       // 1. List Now (Upload) Button
-      const uploadBtn = e.target.closest('.sb1c-upload');
+      const uploadBtn = event.target.closest('.sb1c-upload');
       if (uploadBtn) {
-        e.preventDefault();
+        event.preventDefault();
         handleUpload(wrapper, data);
         return;
       }
 
       // 2. Add to Bulk Button
-      const plusBtn = e.target.closest('.sb1c-plus');
+      const plusBtn = event.target.closest('.sb1c-plus');
       if (plusBtn) {
-        e.preventDefault();
+        event.preventDefault();
         handleAddToBulk(wrapper, data);
         return;
       }
 
       // 3. Copy Buttons
-      const copyBtnEl = e.target.closest('.sb1c-copy-btn');
+      const copyBtnEl = event.target.closest('.sb1c-copy-btn');
       if (copyBtnEl) {
-        e.preventDefault();
+        event.preventDefault();
         const text = copyBtnEl.dataset.copy || '';
         if (text) {
           navigator.clipboard.writeText(text).catch(() => {});
@@ -1210,9 +1218,9 @@
       }
 
       // 4. Supplier Search Links
-      const link = e.target.closest('a.sb1c-link-a');
+      const link = event.target.closest('a.sb1c-link-a');
       if (link) {
-        e.preventDefault();
+        event.preventDefault();
         const href = link.getAttribute('href');
         if (href && href !== '#' && CardCore.isAllowedSearchUrl(href)) {
           const opened = window.open(href, '_blank', 'noopener,noreferrer');
@@ -1264,7 +1272,7 @@
   function scanPage(config) {
     const containers = config.findContainers();
     if (!containers || !containers.length) return;
-    Array.from(containers).forEach(c => injectCard(c, config));
+    Array.from(containers).forEach(container => injectCard(container, config));
   }
 
   function injectDetailCard(config) {
@@ -1294,6 +1302,7 @@
     if (!data.upc && data.supplier === 'amazon') fetchProductPageData(data.url, data.asin, data.supplier, wrapper, data);
   }
 
+  /** eBay swaps items without a page load; rebuilds the card only when the product changed. */
   function refreshEbayDetailCard(config) {
     const existing = document.querySelector('.sb1c-wrapper[' + DETAIL_INSTANCE + '="1"]');
     if (!existing) {
@@ -1372,8 +1381,8 @@
     const debouncedCheck = debounce(() => checkUrlAndInject(config), 400);
     _observer = new MutationObserver(function (mutations) {
       if (_injecting) return;
-      for (const m of mutations) {
-        if (m.addedNodes.length) { debouncedCheck(); return; }
+      for (const mutation of mutations) {
+        if (mutation.addedNodes.length) { debouncedCheck(); return; }
       }
     });
     _resultsRoot = document.querySelector(
