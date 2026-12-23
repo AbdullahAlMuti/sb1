@@ -1,6 +1,6 @@
 # SellerSuit — Privacy Policy
 
-_Last updated: 2026-07-06_
+_Last updated: 2026-12-23_
 
 SellerSuit ("the extension", "we", "us") is a productivity tool that helps eBay
 sellers create listings from supported supplier pages (Amazon, Walmart,
@@ -34,11 +34,20 @@ you invoke.
 - **Why:** to create the eBay listing you requested. Collected only on the pages
   and moments you act on — there is no background browsing collection.
 
-### c) eBay order data (only if you use order sync)
+### c) eBay order data
 - **What:** your eBay orders, including **buyer name, shipping address, item,
   and order/transaction details** shown in your eBay Seller Hub.
-- **Source:** read from eBay pages using **your own** logged-in eBay session,
-  only when you trigger a sync.
+- **Source:** read from eBay using **your own** logged-in eBay session, in these
+  cases:
+  - **You press sync.** Your recent orders are read, including buyer names,
+    usernames and shipping addresses.
+  - **Automatic sync runs.** This is off until you save a schedule. After that,
+    the same order data is read on the schedule you saved, while Chrome is open.
+    You can turn it off at any time.
+  - **You open an eBay order page** while signed in to SellerSuit. That order's
+    number, dates, item image, SKU, quantity, amounts, earnings and transaction
+    ID are saved without a further click. The buyer's name and address are not
+    read from that page.
 - **Where it goes:** the SellerSuit backend, so your dashboard can display and
   manage your orders.
 - **Why:** to give you an order dashboard. This is **buyer personal information**
@@ -67,6 +76,7 @@ you invoke.
 | `https://sellersuit.com` | SellerSuit web app / auth bridge |
 | `https://www.ebay.com` (and locale variants) | Creating listings and reading your orders via your own eBay session |
 | Amazon / Walmart / AliExpress domains | Reading the product page you choose to import |
+| `https://fonts.googleapis.com` and `https://fonts.gstatic.com` (Google Fonts) | Loading the font for the upload progress window on eBay. No account, product or order data is sent |
 | A Google Apps Script URL **you** configure | Optional Sheet export (off unless configured) |
 
 No other network destinations are contacted. There are no third-party analytics,

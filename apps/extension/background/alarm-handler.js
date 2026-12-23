@@ -5,59 +5,32 @@
 
 // getUrls and getApiKeys are declared globally in background/index.js
 
+/** Copies the seller's chosen listing template from their profile. */
 async function syncSettings() {
   try {
-    const data = await chrome.storage.local.get('saasToken');
-    const token = data.saasToken;
+    // Older versions saved an admin's Gemini key here. Nothing uses it, so clear it.
+    await chrome.storage.local.remove('geminiApiKey');
+
+    const { saasToken: token } = await chrome.storage.local.get('saasToken');
     if (!token) return;
 
     const urls = getUrls();
     const apiKeys = getApiKeys();
     if (!urls || !apiKeys) return;
 
-    const saasUrl = urls.SUPABASE_URL;
-    const saasKey = apiKeys.SUPABASE_ANON;
-
-    const response = await fetch(`${saasUrl}/rest/v1/admin_settings?select=*`, {
+    const response = await fetch(`${urls.SUPABASE_URL}/rest/v1/profiles?select=settings`, {
       method: 'GET',
       headers: {
         'Authorization': `Bearer ${token}`,
-        'apikey': saasKey,
+        'apikey': apiKeys.SUPABASE_ANON,
         'Prefer': 'return=representation'
       }
     });
+    if (!response.ok) return;
 
-    if (response.ok) {
-      const settingsData = await response.json();
-      const updates = {};
-
-      try {
-        const profileRes = await fetch(`${saasUrl}/rest/v1/profiles?select=settings`, {
-          method: 'GET',
-          headers: { 'Authorization': `Bearer ${token}`, 'apikey': saasKey, 'Prefer': 'return=representation' }
-        });
-        if (profileRes.ok) {
-          const profileData = await profileRes.json();
-          if (profileData && profileData.length > 0 && profileData[0].settings) {
-            const settings = profileData[0].settings;
-            if (settings.selected_listing_template_id) {
-              updates.selectedListingTemplateId = settings.selected_listing_template_id;
-            }
-          }
-        }
-      } catch(e) {
-        console.error('🔄 SYNC: Profile settings fetch failed', e);
-      }
-
-      settingsData.forEach(setting => {
-        if (setting.key === 'gemini_api_key') updates.geminiApiKey = setting.value;
-      });
-
-      if (Object.keys(updates).length > 0) {
-        await chrome.storage.local.set(updates);
-        console.log('🔄 SYNC: Settings updated from Admin Panel.', updates);
-      }
-    }
+    const profiles = await response.json();
+    const templateId = profiles?.[0]?.settings?.selected_listing_template_id;
+    if (templateId) await chrome.storage.local.set({ selectedListingTemplateId: templateId });
   } catch (error) {
     console.error('🔄 SYNC ERROR:', error);
   }

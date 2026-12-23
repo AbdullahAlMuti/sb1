@@ -13,7 +13,7 @@ paths after the W1/W2/W4/W5 hardening.
 | `storage` / `unlimitedStorage` | Cache the signed-in session, product drafts, and images locally. |
 | `scripting` | Read the product/order page the user is acting on and inject the listing UI. |
 | `tabs` | Open the eBay listing tab and track its load state during the flow. |
-| `alarms` | Schedule periodic session re-verification. |
+| `alarms` | Run the order sync schedule the seller saved, refresh pricing rules and settings, and continue bulk listings. |
 | `sidePanel` | Render the import/edit UI in the side panel. |
 | Host permissions | Scoped to supplier sites, eBay, SellerSuit, and the Supabase backend. No `<all_urls>`. |
 
@@ -21,7 +21,7 @@ paths after the W1/W2/W4/W5 hardening.
 | Data type | Collected | Sent off device | Purpose | Sold? |
 |---|---|---|---|---|
 | Personally identifiable info (buyer **name/address** from eBay orders) | Yes (only on order sync) | Yes → SellerSuit backend | App functionality (order dashboard) | No |
-| Financial info (order totals, listing prices) | Yes | Yes → SellerSuit backend | App functionality | No |
+| Financial info (order totals and earnings, listing prices) | Yes (order sync, or when the seller opens an eBay order page) | Yes → SellerSuit backend | App functionality | No |
 | Authentication info (session token, account email/ID) | Yes | Yes → SellerSuit backend | App functionality / account management | No |
 | Product content (title, description, images) | Yes (on import) | Yes → SellerSuit backend + eBay | App functionality (listing creation) | No |
 | App activity / diagnostics | Yes | **No** (local only) | Debugging on device | No |
