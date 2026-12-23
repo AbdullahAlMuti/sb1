@@ -135,6 +135,24 @@ const AuthHelper = (() => {
   }
 
   /**
+   * Map the flat response shared by extension-token-redeem and
+   * extension-token-refresh to the session shape setNewAuthSession stores.
+   * The server sends an ISO expiry; getAuthToken compares epoch seconds.
+   * @returns {object|null} null when the response carries no usable session
+   */
+  function sessionFromTokenResponse(data) {
+    if (!data?.accessToken || !data?.refreshToken) return null;
+    const expiresAtMs = Date.parse(data.accessTokenExpiresAt);
+    return {
+      access_token: data.accessToken,
+      refresh_token: data.refreshToken,
+      // null (not undefined, which storage ignores) so an old expiry is overwritten
+      expires_at: Number.isNaN(expiresAtMs) ? null : Math.floor(expiresAtMs / 1000),
+      device_id: data.deviceId
+    };
+  }
+
+  /**
    * Save new auth session
    */
   async function setNewAuthSession(sessionData) {
@@ -172,10 +190,34 @@ const AuthHelper = (() => {
 
   /**
    * Get the current auth token from extension storage
+   * Refreshes an extension session whose access token has expired. When that
+   * refresh could not reach the server, the result has refreshUnavailable: true
+   * (the session is kept and the next call tries again).
    * @returns {Promise<{token: string|null, user: object|null, isValid: boolean}>}
    */
   async function getAuthToken() {
     const config = await getRemoteConfig();
+    let refreshUnavailable = false;
+
+    if (config.extension_new_auth_enabled) {
+      const stored = await chrome.storage.local.get([
+        'saasUser', 'extensionAccessToken', 'extensionTokenExpiresAt'
+      ]);
+      if (stored.extensionAccessToken) {
+        const isExpired = stored.extensionTokenExpiresAt && (Date.now() / 1000) > stored.extensionTokenExpiresAt;
+        const outcome = isExpired ? await runExtensionRefresh(stored.extensionAccessToken) : 'current';
+        if (outcome === 'current' || outcome === 'refreshed') {
+          const token = isExpired
+            ? (await chrome.storage.local.get('extensionAccessToken')).extensionAccessToken
+            : stored.extensionAccessToken;
+          if (token) {
+            log('debug', 'Using new extension session token');
+            return { token, user: stored.saasUser, isValid: true, type: 'new' };
+          }
+        }
+        refreshUnavailable = outcome === 'unavailable';
+      }
+    }
 
     // EXT-P2-001: decode a JWT's `exp` claim to enforce token expiry
     // client-side. Returns false for anything that isn't a decodable JWT so the
@@ -192,25 +234,9 @@ const AuthHelper = (() => {
 
     return new Promise((resolve) => {
       chrome.storage.local.get([
-        'saasToken', 'saasUser', 'authTimestamp',
-        'extensionAccessToken', 'extensionTokenExpiresAt'
+        'saasToken', 'saasUser', 'authTimestamp'
       ], (result) => {
-        
-        // 1. Prefer New Auth if Enabled and Token Exists
-        if (config.extension_new_auth_enabled && result.extensionAccessToken) {
-          const isExpired = result.extensionTokenExpiresAt && (Date.now() / 1000) > result.extensionTokenExpiresAt;
-          if (!isExpired) {
-            log('debug', 'Using new extension session token');
-            return resolve({ 
-              token: result.extensionAccessToken, 
-              user: result.saasUser, 
-              isValid: true,
-              type: 'new'
-            });
-          }
-        }
-
-        // 2. Fallback to Legacy Auth
+        // Fallback to Legacy Auth
         const token = result.saasToken;
         const user = result.saasUser;
         const timestamp = result.authTimestamp || 0;
@@ -220,7 +246,7 @@ const AuthHelper = (() => {
           // instead of reporting them valid.
           if (isJwtExpired(token)) {
             log('warn', 'Legacy token is expired (JWT exp); treating as invalid');
-            return resolve({ token: null, user: null, isValid: false, type: 'none' });
+            return resolve({ token: null, user: null, isValid: false, type: 'none', refreshUnavailable });
           }
           const isRecent = Date.now() - timestamp < 60 * 60 * 1000;
           if (!isRecent) {
@@ -231,7 +257,7 @@ const AuthHelper = (() => {
         }
         
         log('debug', 'No valid auth token found');
-        resolve({ token: null, user: null, isValid: false, type: 'none' });
+        resolve({ token: null, user: null, isValid: false, type: 'none', refreshUnavailable });
       });
     });
   }
@@ -268,9 +294,22 @@ const AuthHelper = (() => {
     return performEdgeFunctionCall(functionName, body, options, false);
   }
 
+  // The session is still stored but could not be renewed right now. Reported as
+  // status 0 (connection problem) so callers do not treat the user as signed out.
+  function refreshUnavailableResult(functionName) {
+    log('warn', `Cannot call ${functionName}: session refresh unavailable`);
+    return {
+      data: null,
+      error: 'Could not renew your session. Please check your connection and try again.',
+      status: 0
+    };
+  }
+
   async function performEdgeFunctionCall(functionName, body, options, isRetry) {
-    const { token, type } = await getAuthToken();
+    const { token, type, refreshUnavailable } = await getAuthToken();
     
+    if (refreshUnavailable && !token) return refreshUnavailableResult(functionName);
+
     if (!token) {
       log('warn', `Cannot call ${functionName}: No auth token`);
       return { 
@@ -325,15 +364,15 @@ const AuthHelper = (() => {
           // If using new session, try refresh once
           if (type === 'new' && !isRetry) {
             log('info', 'Token expired, attempting refresh...');
-            const refreshSuccess = await refreshExtensionToken();
-            if (refreshSuccess) {
+            const outcome = await runExtensionRefresh(token);
+            if (outcome === 'refreshed') {
               log('success', 'Refresh succeeded, retrying original request');
               return performEdgeFunctionCall(functionName, body, options, true);
-            } else {
-              log('error', 'Refresh failed, session marked expired');
-              await clearNewAuthSession();
-              // A subsequent call will automatically try the legacy fallback if enabled
             }
+            if (outcome === 'unavailable') return refreshUnavailableResult(functionName);
+            // Rejected: the session was cleared. A subsequent call will
+            // automatically try the legacy fallback if enabled.
+            log('error', 'Refresh rejected, session cleared');
           }
 
           // If using legacy session, try refresh once
@@ -439,40 +478,87 @@ const AuthHelper = (() => {
     });
   }
 
+  let extensionRefreshInFlight = null;
+
+  /**
+   * Refresh the extension session, one request at a time. Refresh tokens are
+   * single-use and the server revokes the whole session when one is reused, so
+   * callers in this context share a promise, and the service worker and
+   * extension pages (each with their own AuthHelper) queue on a Web Lock.
+   * @param {string} [staleAccessToken] token the caller found expired or
+   *   rejected; if storage already holds a newer one, no request is made.
+   * @returns {Promise<'refreshed'|'rejected'|'unavailable'>} 'rejected' means
+   *   the session is dead and was cleared; 'unavailable' means it was kept.
+   */
+  function runExtensionRefresh(staleAccessToken) {
+    if (!extensionRefreshInFlight) {
+      extensionRefreshInFlight = (async () => {
+        const stale = staleAccessToken ||
+          (await chrome.storage.local.get('extensionAccessToken')).extensionAccessToken;
+        const locks = typeof navigator !== 'undefined' ? navigator.locks : null;
+        return locks
+          ? locks.request('sellersuit-extension-token-refresh', () => requestExtensionRefresh(stale))
+          : requestExtensionRefresh(stale);
+      })().catch((e) => {
+        log('error', 'Token refresh exception', e);
+        return 'unavailable';
+      }).finally(() => { extensionRefreshInFlight = null; });
+    }
+    return extensionRefreshInFlight;
+  }
+
+  async function requestExtensionRefresh(staleAccessToken) {
+    const { extensionAccessToken, extensionRefreshToken } =
+      await chrome.storage.local.get(['extensionAccessToken', 'extensionRefreshToken']);
+    if (extensionAccessToken && extensionAccessToken !== staleAccessToken) return 'refreshed';
+    if (!extensionRefreshToken) {
+      await clearNewAuthSession();
+      return 'rejected';
+    }
+
+    let response;
+    let session = null;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
+    try {
+      response = await fetch(`${SUPABASE_URL}/functions/v1/extension-token-refresh`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {})
+        },
+        body: JSON.stringify({ refreshToken: extensionRefreshToken }),
+        signal: controller.signal
+      });
+      if (response.ok) session = sessionFromTokenResponse(await response.json());
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    // Logged out or paired again while the request was running: leave storage alone.
+    const latest = await chrome.storage.local.get('extensionRefreshToken');
+    if (latest.extensionRefreshToken !== extensionRefreshToken) {
+      return latest.extensionRefreshToken ? 'refreshed' : 'rejected';
+    }
+
+    if (session) {
+      await setNewAuthSession(session);
+      return 'refreshed';
+    }
+    if (response.status === 401 || response.status === 403) {
+      await clearNewAuthSession();
+      return 'rejected';
+    }
+    log('warn', `Token refresh unavailable (HTTP ${response.status}); keeping session`);
+    return 'unavailable';
+  }
+
   /**
    * Refresh extension token
+   * @returns {Promise<boolean>} whether storage now holds a fresh access token
    */
-  async function refreshExtensionToken() {
-    return new Promise((resolve) => {
-      chrome.storage.local.get(['extensionRefreshToken'], async (result) => {
-        if (!result.extensionRefreshToken) {
-          return resolve(false);
-        }
-
-        try {
-          const url = `${SUPABASE_URL}/functions/v1/extension-token-refresh`;
-          const response = await fetch(url, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(SUPABASE_ANON_KEY ? { apikey: SUPABASE_ANON_KEY } : {})
-            },
-            body: JSON.stringify({ refreshToken: result.extensionRefreshToken })
-          });
-
-          if (response.ok) {
-            const data = await response.json();
-            if (data.success && data.session) {
-              await setNewAuthSession(data.session);
-              return resolve(true);
-            }
-          }
-        } catch (e) {
-          log('error', 'Token refresh exception', e);
-        }
-        resolve(false);
-      });
-    });
+  async function refreshExtensionToken(staleAccessToken) {
+    return (await runExtensionRefresh(staleAccessToken)) === 'refreshed';
   }
 
   /**
@@ -600,6 +686,7 @@ const AuthHelper = (() => {
     getRemoteConfig,
     uploadStopFrom,
     createLegacyBackupIfNeeded,
+    sessionFromTokenResponse,
     setNewAuthSession,
     clearNewAuthSession,
     refreshExtensionToken,

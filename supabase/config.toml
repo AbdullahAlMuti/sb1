@@ -55,9 +55,6 @@ verify_jwt = true
 [functions.ensure-profile]
 verify_jwt = true
 
-[functions.auth-status]
-verify_jwt = true
-
 [functions.get-listings]
 verify_jwt = true
 
@@ -105,6 +102,9 @@ verify_jwt = false # Cron-invoked scoring engine guarded by X-Internal-Function-
 verify_jwt = false # Cron-invoked; handler requires CRON_SECRET or the service-role bearer token.
 
 # Extension/custom-token endpoints. Platform JWT verification would reject extension session tokens.
+[functions.auth-status]
+verify_jwt = false # Handler validates extension session token / legacy JWT itself.
+
 [functions.sync-ebay-orders]
 verify_jwt = false
 
