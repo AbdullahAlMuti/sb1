@@ -21,7 +21,7 @@ const SHOWCASES = [
     badge: "Bulk Uploader",
     badgeIcon: "🚀",
     title: "List in bulk. Scale without limits.",
-    body: "Queue dozens of products and publish them to eBay in the background through the same reliable pipeline — while you move on to sourcing the next batch.",
+    body: "Paste supplier links or upload a CSV. SellerSuit checks each one and saves it as an eBay draft, while you move on to sourcing the next batch.",
     tint: "#f6f1ee",
     reverse: false,
     href: "/features",

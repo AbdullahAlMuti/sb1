@@ -436,7 +436,7 @@ export const siteConfig: SiteConfig = {
         icon: Boxes,
         title: "Bulk upload",
         description:
-          "Queue dozens of products and publish them to eBay in the background through the same reliable listing pipeline.",
+          "Paste supplier links or upload a CSV. SellerSuit checks each one and saves it as an eBay draft for you to review and publish.",
       },
       {
         icon: LayoutDashboard,
@@ -587,7 +587,7 @@ export const siteConfig: SiteConfig = {
       },
       {
         q: "Can I bulk-list products?",
-        a: "Yes. Queue products and the bulk lister publishes them to eBay in the background using the same pipeline as single listings.",
+        a: "Yes. Paste links from Amazon.com, Walmart.com or AliExpress, or upload a CSV. The Bulk Lister works through them one by one in your own browser and saves each one as an eBay draft for you to review and publish.",
       },
       {
         q: "Can I cancel anytime?",

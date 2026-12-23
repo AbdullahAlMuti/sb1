@@ -335,53 +335,17 @@
             }
         }
 
-        // Forward extension bulk job commands
-        if (data.type === 'START_BULK_JOB') {
-            console.debug('[Dashboard Bridge] Forwarding START_BULK_JOB to background script');
-            
-            chrome.runtime.sendMessage({
-                action: 'START_BULK_JOB',
-                payload: data.payload
-            }, (response) => {
-                if (chrome.runtime.lastError) {
-                    console.error('[Dashboard Bridge] Error starting bulk job:', chrome.runtime.lastError);
-                    window.postMessage({ 
-                        type: 'BULK_JOB_ERROR', 
-                        error: chrome.runtime.lastError.message 
-                    }, window.location.origin);
-                } else if (response && response.success === false) {
-                    console.error('[Dashboard Bridge] Background rejected job:', response);
-                    window.postMessage({ 
-                        type: 'BULK_JOB_ERROR', 
-                        error: response.error || response.message || 'Unknown error'
-                    }, window.location.origin);
-                } else {
-                    console.debug('[Dashboard Bridge] Background accepted job:', response);
-                }
-            });
-        }
-
-        if (data.type === 'PAUSE_BULK_JOB') {
-            chrome.runtime.sendMessage({ action: 'PAUSE_BULK_JOB' });
-        }
-
-        if (data.type === 'RESUME_BULK_JOB') {
-            chrome.runtime.sendMessage({ action: 'RESUME_BULK_JOB', payload: data.payload });
-        }
-
-        if (data.type === 'STOP_BULK_JOB') {
-            chrome.runtime.sendMessage({ action: 'STOP_BULK_JOB' });
-        }
-
-        // Dashboard asks the worker for its persisted job state (page reload resync)
-        if (data.type === 'GET_BULK_STATE') {
-            chrome.runtime.sendMessage({ action: 'GET_BULK_STATE' }, (response) => {
-                if (chrome.runtime.lastError) {
-                    window.postMessage({ type: 'BULK_JOB_STATE', payload: { active: false, error: chrome.runtime.lastError.message } }, window.location.origin);
-                    return;
-                }
-                window.postMessage({ type: 'BULK_JOB_STATE', payload: response || { active: false } }, window.location.origin);
-            });
+        // Bulk Lister: start working on the server's queue, or ask what this browser is doing.
+        if (data.type === 'BULK_WAKE' || data.type === 'GET_BULK_STATE') {
+            const reply = (resp) => window.postMessage({ type: 'BULK_STATE', payload: resp }, window.location.origin);
+            try {
+                chrome.runtime.sendMessage({ action: data.type, userId: data.userId }, (resp) => {
+                    reply(chrome.runtime.lastError || !resp
+                        ? { success: false, error: 'The extension stopped before it could answer. Please try again.' } : resp);
+                });
+            } catch (_) {
+                reply({ success: false, error: 'The extension was updated. Refresh this page and try again.' });
+            }
         }
 
         // "Add to Bulk List" inbox — items queued from the extension side panel.
@@ -420,24 +384,6 @@
      * Listen for messages from the Extension Background Script and forward to Web Dashboard
      */
     chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-        if (request.type === 'BULK_JOB_PROGRESS_UPDATE') {
-            console.debug('[Dashboard Bridge] Bridge received PROGRESS_UPDATE: ' + JSON.stringify(request.payload));
-            window.postMessage({
-                type: 'BULK_JOB_PROGRESS_UPDATE',
-                payload: request.payload
-            }, window.location.origin);
-        }
-        
-        if (request.type === 'BULK_JOB_PROGRESS_UPDATE' || request.type === 'BULK_JOB_FINISHED' || request.type === 'BULK_JOB_DEBUG' || request.type === 'BULK_JOB_PAUSED') {
-            window.postMessage(request, window.location.origin);
-        }
-        
-        if (request.type === 'BULK_JOB_FINISHED') {
-            window.postMessage({
-                type: 'BULK_JOB_FINISHED'
-            }, window.location.origin);
-        }
-
         if (request.action === 'ORDER_COMPLETED_BROADCAST') {
             log('success', 'Received ORDER_COMPLETED broadcast', request.payload);
             window.postMessage({

@@ -24,7 +24,7 @@ const WRITE_ACTIONS = new Set([
   "sync_ebay_orders", "trigger_ebay_sync",
   "SS_AI_GENERATE", "GENERATE_TITLE", "GENERATE_AI_TITLES", "GENERATE_DESCRIPTION",
   "AI_REMOVE_BG", "SAVE_TO_SHEET", "LOG_TO_SHEET", "logSheet",
-  "START_BULK_JOB", "RESUME_BULK_JOB"
+  "BULK_WAKE"
 ]);
 
 function cleanPrice(price) {
@@ -611,6 +611,7 @@ function routeMessage(request, sender, sendResponse) {
   if (request.action === 'LOGOUT') {
     (async () => {
       try {
+        await SSBulkRunner.signOut();
         await SSOrderSync.signOut();
         await chrome.storage.local.remove(LOGOUT_STORAGE_KEYS);
         // Also clear the new-auth device-session tokens so a web-app logout
@@ -640,16 +641,16 @@ function routeMessage(request, sender, sendResponse) {
     return true;
   }
 
-  // ── Bulk Lister internal signaling (before the unlock gate: BULK_ITEM_RESULT
-  //    comes from our own eBay content scripts mid-upload and must never be
-  //    swallowed or trigger the gate's dashboard-tab side effect) ──
-  if (request.action === 'BULK_ITEM_RESULT') {
-    sendResponse(handleBulkItemResult(request));
-    return true;
-  }
-
-  if (request.action === 'GET_BULK_STATE') {
-    getBulkState().then(sendResponse);
+  // ── Bulk Lister, before the unlock gate: the first three come from our own eBay
+  //    tab in the middle of an upload and must always get through ──
+  const bulk = {
+    BULK_BEFORE_DRAFT: 'beforeDraft',
+    BULK_DRAFT_CREATED: 'draftCreated',
+    BULK_ITEM_RESULT: 'itemResult',
+    GET_BULK_STATE: 'status'
+  }[request.action];
+  if (bulk) {
+    SSBulkRunner[bulk](request).then(sendResponse, () => sendResponse({ ok: false, success: false }));
     return true;
   }
 
@@ -862,29 +863,8 @@ function routeMessage(request, sender, sendResponse) {
   } else if (request.action === 'GET_PRODUCT_META') {
     sendResponse({ success: true, meta: { activeTab: sender.tab.id } });
     return true;
-  } else if (request.action === 'START_BULK_JOB') {
-    if (typeof startBulkJob === 'function') {
-      startBulkJob(request.payload).then(sendResponse);
-    }
-    return true;
-  } else if (request.action === 'PAUSE_BULK_JOB') {
-    if (typeof pauseBulkJob === 'function') {
-      pauseBulkJob().then(sendResponse);
-    } else {
-      sendResponse({ success: true });
-    }
-    return true;
-  } else if (request.action === 'RESUME_BULK_JOB') {
-    if (typeof startBulkJob === 'function') {
-      startBulkJob(request.payload || {}).then(sendResponse);
-    }
-    return true;
-  } else if (request.action === 'STOP_BULK_JOB') {
-    if (typeof stopBulkJob === 'function') {
-      stopBulkJob().then(sendResponse);
-    } else {
-      sendResponse({ success: true });
-    }
+  } else if (request.action === 'BULK_WAKE') {
+    SSBulkRunner.wake(request).then(sendResponse, (e) => sendResponse({ success: false, error: e.message }));
     return true;
   } else if (request.action === "LOG_TO_SHEET") {
     if (typeof SyncUtils !== 'undefined') {

@@ -30,12 +30,26 @@ Before planning, analyzing, reporting, or writing any code, read
 
 ---
 
+## 0.1 PRODUCT RULE: NO EBAY API
+
+> **The eBay lister is non-API. This is the owner's final decision (23 December 2026).**
+
+- All eBay listing, single and bulk, runs through the Chrome extension in the seller's own
+  signed-in browser.
+- Never use, propose or add eBay's official API for listing.
+- Never ask for, store or send a seller's eBay password, token or cookies.
+- Older documents in this repository that suggest an official eBay API are out of date on this point.
+- **Why:** sellers must never feel that SellerSuit holds their eBay login or can take their sales.
+
+---
+
 ## 1. Repository orientation
 
 This is a monorepo. See [`CLAUDE.md`](CLAUDE.md) for the full map. Key apps:
 
 - `apps/web` — React/TypeScript SPA (marketing site + authenticated eBay dashboard)
-- `apps/extension` — Manifest V3 Chrome extension (vanilla JS); **source of truth**
+- `apps/extension` — Manifest V3 Chrome extension (vanilla JS); **source of truth**.
+  Read [`apps/extension/README.md`](apps/extension/README.md) before changing it
 - `apps/admin` — admin panel
 - `apps/marketing` — marketing site
 - `packages/*` — shared `@repo/*` packages (auth, api-client, ui, types, config, …)

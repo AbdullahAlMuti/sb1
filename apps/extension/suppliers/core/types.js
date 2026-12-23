@@ -52,8 +52,8 @@
  *
  * | action                  | sent by            | response                                  |
  * |-------------------------|--------------------|-------------------------------------------|
- * | SCRAPE_SINGLE           | side panel scan    | { success, product: NormalizedProduct }   |
- * | SCRAPE_VARIANTS         | side panel scan    | { success, product: NormalizedProduct }   |
+ * | SCRAPE_SINGLE           | side panel scan    | { success, data: NormalizedProduct }      |
+ * | SCRAPE_VARIANTS         | side panel scan    | { success, data: NormalizedProduct }      |
  * | SCRAPE_COMPLETE_PRODUCT | panel.js / runner  | { success, data, fieldsCount, specsCount }|
  * | GENERATE_AI_TITLES      | panel.js           | { success }                               |
  * | EXTEND_PANEL            | side panel Extend  | { success } — inject panel.html inline,   |

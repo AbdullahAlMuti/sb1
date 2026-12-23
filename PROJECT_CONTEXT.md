@@ -83,6 +83,8 @@ Packages are aliased in Vite as `@repo/<name>` (e.g. `@repo/auth`, `@repo/ui`, `
 
 ## 5. How the Chrome extension works
 
+Full guide: [`apps/extension/README.md`](apps/extension/README.md).
+
 - Manifest V3, mostly vanilla JS.
 - Key files/roles:
   - `background/index.js` — service worker (alarms + message router)
@@ -90,7 +92,7 @@ Packages are aliased in Vite as `@repo/<name>` (e.g. `@repo/auth`, `@repo/ui`, `
   - `background/listing-runner.js` — orchestrates the eBay listing upload flow
   - `sidepanel/panel-main.js` — side-panel UI (single/all-variant import, advanced edit)
   - `common/ebay-listing-api.js` — `EbayListingApiHelper` + `SellerSuitUploader`; converts a
-    product into an eBay payload and calls the eBay API
+    product into an eBay draft through eBay's own pages, in the seller's signed-in browser. **No eBay API**
   - `suppliers/core/registry.js` — `SSSupplierRegistry`; maps URLs to adapters. **This is the plugin
     seam for adding new suppliers.**
   - `suppliers/amazon/adapter.js`, `suppliers/walmart/adapter.js` — supplier adapters
@@ -99,7 +101,7 @@ Packages are aliased in Vite as `@repo/<name>` (e.g. `@repo/auth`, `@repo/ui`, `
   contract + `SSSupplierRegistry.register(adapter)`. Nothing else changes.
 - **Extension ↔ web app auth bridge:**
   1. User logs into dashboard → `DashboardLayout` fires `window.postMessage({ type: 'REFRESH_EXTENSION_TOKEN' })`
-  2. `auth_sync.js` content script reads localStorage, forwards token via `chrome.runtime.sendMessage`
+  2. `content_scripts/bridge.js` reads localStorage, forwards token via `chrome.runtime.sendMessage`
   3. Background stores token in `chrome.storage.local`, verifies it against the `auth-status` Edge Function
   4. Token is never trusted until the server returns 200.
 - **Amazon has two scrapers:** v2 (`SsAmazonScraperV2`, data-first) runs first; v1

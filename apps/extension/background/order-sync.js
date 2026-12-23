@@ -403,5 +403,5 @@
     await chrome.alarms.clear(ALARM);
   }
 
-  root.SSOrderSync = { ALARM, sync, refresh, saveSchedule, seen, ensurePlan, restore, status, signOut };
+  root.SSOrderSync = { ALARM, sync, refresh, saveSchedule, seen, ensurePlan, restore, status, signOut, ensureSignedIn };
 })(typeof window !== 'undefined' ? window : self);

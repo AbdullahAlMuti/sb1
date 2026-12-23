@@ -629,7 +629,8 @@
         success: true,
         listingId: (syncResp && syncResp.listingId) || null,
         variationCount: adapted.prod_variations.length,
-        draftId: entry.draftId
+        draftId: entry.draftId,
+        syncOk: !!syncResp && syncResp.success !== false
       });
       _ssHideOverlay();
       await chrome.storage.local.remove(storageKey).catch(() => {});

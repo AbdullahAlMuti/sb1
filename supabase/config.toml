@@ -108,6 +108,9 @@ verify_jwt = false # Cron-invoked; handler requires CRON_SECRET or the service-r
 [functions.sync-ebay-orders]
 verify_jwt = false
 
+[functions.bulk-lister]
+verify_jwt = false # Handler validates extension session token / legacy JWT itself.
+
 [functions.order-sync]
 verify_jwt = false # Handler validates extension session token / legacy JWT itself.
 

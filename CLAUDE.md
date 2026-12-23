@@ -12,6 +12,18 @@ The web app is deployed to Vercel (`vercel.json` at root). The extension is dist
 
 ---
 
+## Product Rule: the eBay Lister Is Non-API
+
+Owner decision, 23 December 2026. This is final.
+
+- All eBay listing, single and bulk, runs through the Chrome extension in the seller's own signed-in browser.
+- Never use, propose or discuss eBay's official API for listing.
+- Never ask for, store or send a seller's eBay password, token or cookies to our server.
+- **Why:** sellers must never feel that SellerSuit holds their eBay login or can take their sales.
+- Make the extension route as fast and reliable as possible.
+
+---
+
 ## Monorepo Structure
 
 ```
@@ -101,6 +113,8 @@ The Supabase client is a singleton at `@repo/api-client/supabase/client`. In dev
 
 ## Architecture: Chrome Extension
 
+Full developer guide: [`apps/extension/README.md`](apps/extension/README.md). Read it before changing the extension.
+
 The extension is Manifest V3. Its code is **vanilla JS** (no bundler for most files; three small Vite bundles handle the supplier adapters and content-script injectors).
 
 **Key roles:**
@@ -125,7 +139,7 @@ Adding a new supplier = implement this contract and call `SSSupplierRegistry.reg
 
 **Extension ↔ web app auth bridge:**
 1. User logs into web dashboard (`DashboardLayout` fires `window.postMessage({ type: 'REFRESH_EXTENSION_TOKEN' })`)
-2. `auth_sync.js` content script (running in dashboard page context) reads `localStorage` and forwards token via `chrome.runtime.sendMessage`
+2. `content_scripts/bridge.js` (running on the dashboard page) reads `localStorage` and forwards token via `chrome.runtime.sendMessage`
 3. Background service worker stores token in `chrome.storage.local`, then verifies it against the `auth-status` Edge Function
 4. Token is never trusted until the server returns 200
 
