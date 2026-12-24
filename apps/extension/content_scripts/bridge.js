@@ -185,13 +185,44 @@
         });
     }
 
+    /** The admin site can only ask if the extension is here, and switch the Must Sell checker. */
+    function answerAdmin(data) {
+        const reply = (message) => window.postMessage(message, window.location.origin);
+        if (data?.type === 'PING_EXTENSION') return reply({ type: 'SELLERSUIT_EXTENSION_READY' });
+        if (data?.type === 'SELLERSUIT_EXTENSION_PING') {
+            return reply({ type: 'SELLERSUIT_EXTENSION_PONG', version: window.__SELLERSUIT_EXTENSION_VERSION__, installed: true });
+        }
+
+        const isSet = data?.type === 'SET_MUST_SELL_CHECKER' && typeof data.on === 'boolean';
+        if (!isSet && data?.type !== 'GET_MUST_SELL_CHECKER') return;
+        const state = (payload) => reply({ type: 'MUST_SELL_CHECKER_STATE', payload });
+        try {
+            chrome.runtime.sendMessage({ action: 'MUST_SELL_CHECKER', ...(isSet ? { on: data.on } : {}) }, (resp) => {
+                state(chrome.runtime.lastError || !resp
+                    ? { success: false, error: 'The extension stopped before it could answer. Please try again.' } : resp);
+            });
+        } catch (_) {
+            state({ success: false, error: 'The extension was updated. Refresh this page and try again.' });
+        }
+    }
+
     /**
      * Listen for messages from the Web Dashboard (React App)
      */
     window.addEventListener('message', (event) => {
         if (event.source !== window) return;
 
-        // The dashboard lives on app.sellersuit.com. The store build removes the local lines.
+        // The store build removes the local lines from both lists.
+        const adminOrigins = [
+            'https://admin.sellersuit.com',
+            'http://localhost:3002',
+        ];
+        if (adminOrigins.includes(event.origin)) {
+            answerAdmin(event.data);
+            return;
+        }
+
+        // The dashboard lives on app.sellersuit.com.
         const allowedOrigins = [
             'https://app.sellersuit.com',
             'https://sellersuit.com',

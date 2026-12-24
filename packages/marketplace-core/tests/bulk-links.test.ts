@@ -78,6 +78,33 @@ test("pasted text gives back every link, and lines that are not links", () => {
   assert.deepEqual(readPaste(text).map((r) => r.url), [U, "https://www.walmart.com/ip/1", "www.aliexpress.com/item/1005.html", "https://a.co/d/x", "not a link"]);
 });
 
+test("links pasted right after each other are all found", () => {
+  const read = (text: string) => readPaste(text).map((r) => r.url);
+  const A = "https://www.amazon.com/Lamp/dp/B0TEST0001/ref=sr_1_1?th=1";
+  const W = "https://www.walmart.com/ip/Mug/123?from=x";
+  const E = "https://www.aliexpress.com/item/1005001.html?spm=a2g0o.1";
+  assert.deepEqual(read(A + W + E + E), [A, W, E, E]);
+  assert.deepEqual(read(`${U}http://www.walmart.com/ip/1`), [U, "http://www.walmart.com/ip/1"]);
+  assert.deepEqual(read(`${U}/${U}`), [`${U}/`, U]);
+  assert.deepEqual(read(`${U},amazon.com/dp/B0TEST0002|walmart.com/ip/1 | ${W}|${E}`), [U, "amazon.com/dp/B0TEST0002", "walmart.com/ip/1", W, E]);
+});
+
+test("a link inside another link's query, and commas in a link, stay as they are", () => {
+  for (const url of [
+    "https://www.google.com/url?q=https://www.amazon.com/dp/B0TEST0001&x=1",
+    "https://www.google.com/url?q=https%3A%2F%2Fwww.amazon.com%2Fdp%2FB0TEST0001",
+    "https://www.aliexpress.com/item/1005001.html?pdp=1,234.56,US|x",
+  ]) assert.deepEqual(readPaste(url).map((r) => r.url), [url]);
+});
+
+test("a link without https from any country is found between words", () => {
+  const rows = checkRows(readPaste(`2. amazon.in/dp/B0TEST0002\nLamp amzn.asia/d/abc\n${U} and amazon.co.jp/dp/B0TEST0003`), none);
+  assert.deepEqual(rows.map((r) => r.input), ["amazon.in/dp/B0TEST0002", "amzn.asia/d/abc", U, "amazon.co.jp/dp/B0TEST0003"]);
+  assert.deepEqual(rows.map((r) => r.state), ["bad", "bad", "ready", "bad"]);
+  assert.match(rows[0].reason!, /US store/);
+  assert.deepEqual(readPaste("Lamp and/or shade, 2.5/3 stars").map((r) => r.url), ["Lamp and/or shade, 2.5/3 stars"]);
+});
+
 test("every row gets one answer; repeats and known products are refused", () => {
   const rows = [U, `${U}?th=1`, "https://www.walmart.com/ip/1", "https://www.walmart.com/ip/2", "nope"].map((url) => ({ url }));
   const out = checkRows(rows, { queued: new Set([productKey("walmart", "1")]), listed: new Set([productKey("walmart", "2")]) });

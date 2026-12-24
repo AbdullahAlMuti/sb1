@@ -1,9 +1,10 @@
 /**
  * SellerSuit Bulk Lister worker.
  *
- * The server keeps the queue and hands out one item at a time. This file opens the
- * supplier page, checks the product and passes it to the SAME uploader the side panel
- * uses (SellerSuitUploader in the eBay tab). There is no second uploader here.
+ * The server keeps the queue and hands out one item at a time. This file has the
+ * supplier page read (page-reader.js), checks the product and passes it to the SAME
+ * uploader the side panel uses (SellerSuitUploader in the eBay tab). There is no second
+ * uploader here.
  *
  * Two rules keep a product from being listed twice:
  * 1. The eBay tab asks before it creates a draft (beforeDraft). The server must say yes.
@@ -26,9 +27,8 @@
   const LOST_LIST = 'sb1BulkQueue'; // where "+ Bulk" on product cards used to save; nothing read it
   const OLD_ALARMS = ['ss-bulk-next', 'ss-bulk-resume'];
   const RENEW_MS = 20_000;
-  const SCRAPE_LIMIT_MS = 150_000; // a page with many variations needs over a minute
-  const NO_ANSWER_MS = 30_000;     // the page has loaded but is not a product page
   const UPLOAD_LIMIT_MS = 300_000;
+  const OLD_RULES_MS = 600_000; // the alarm renews the pricing rules this often
 
   // { on, userId, workerId, note, browser, windowId, infoTabId, current }
   // current: the one item in hand { claimId, item, phase, sessionId, tabId, summary, uploaded, answer }
@@ -66,12 +66,23 @@
     await save({ current: { ...state.current, ...patch } });
   }
 
+  /** Renews the SellerSuit sign-in when it has run out. */
+  async function signIn() {
+    if ((await root.AuthHelper.getAuthToken()).token) return;
+    // It cannot be renewed without a connection or while the sign-in service is down, and that is not "signed out".
+    const health = await fetch(`${root.getUrls().SUPABASE_URL}/auth/v1/health`, {
+      headers: { apikey: root.getApiKeys().SUPABASE_ANON }, signal: AbortSignal.timeout(10_000),
+    });
+    if (!health.ok) throw new Error(`sign-in service ${health.status}`);
+    await root.SSOrderSync.ensureSignedIn().catch((err) => { throw Object.assign(err, { code: err.syncCode === 'signed_out' ? 'signed_out' : undefined }); });
+  }
+
   /** Talks to the server. Renews the SellerSuit sign-in once when it has run out. */
   async function call(body, retried = false) {
     const res = await root.AuthHelper.callEdgeFunction('bulk-lister', body, { timeout: 20_000 });
     if (!res.error) return res.data;
     if (res.status === 401 && !retried) {
-      await root.SSOrderSync.ensureSignedIn();
+      await signIn();
       return call(body, true);
     }
     const err = new Error(`bulk-lister ${body.action} ${res.status}`);
@@ -83,15 +94,22 @@
   // ── Tabs ──────────────────────────────────────────────────────────────────
   // All work happens in one SellerSuit window, so it never covers what the seller is doing.
 
-  async function openTab(url) {
-    if (state.windowId) {
-      const tab = await chrome.tabs.create({ windowId: state.windowId, url, active: true }).catch(() => null);
-      if (tab) return tab.id;
-    }
+  let opening = null; // the Must Sell checker uses the window too: two who ask at once get the same one
+  const openWindow = () => (opening ||= (async () => {
     // The first tab only explains the window and keeps it open between items.
     const win = await chrome.windows.create({ url: chrome.runtime.getURL('ui/bulk-window.html'), focused: false, width: 1100, height: 800 }).catch(() => null);
     await save({ windowId: win?.id || null, infoTabId: win?.tabs?.[0]?.id || null });
-    const tab = await chrome.tabs.create({ ...(win ? { windowId: win.id } : {}), url, active: true });
+  })().finally(() => { opening = null; }));
+
+  async function openTab(url) {
+    await load();
+    const known = state.windowId || null;
+    if (known) {
+      const tab = await chrome.tabs.create({ windowId: known, url, active: true }).catch(() => null);
+      if (tab) return tab.id;
+    }
+    if ((state.windowId || null) === known) await openWindow(); // else the other one just opened it
+    const tab = await chrome.tabs.create({ ...(state.windowId ? { windowId: state.windowId } : {}), url, active: true });
     return tab.id;
   }
 
@@ -99,51 +117,9 @@
 
   /** Closes only our own tab. The window goes with it, unless the seller put pages in it. */
   async function closeWindow() {
+    await load();
     await closeTab(state.infoTabId);
     await save({ windowId: null, infoTabId: null });
-  }
-
-  const WINDOW_CLOSED = () => problem('window_closed', 'The SellerSuit window was closed. Continue when you are ready.', { outcome: 'requeue', pause: 'window_closed' });
-
-  // ── Reading the supplier page ─────────────────────────────────────────────
-
-  /** Asks the page once. Null: nobody on the page can answer yet. */
-  const askPage = (tabId, limit) => new Promise((done) => {
-    const timer = setTimeout(done, limit, null);
-    chrome.tabs.sendMessage(tabId, { action: 'SCRAPE_VARIANTS', options: { minQty: 0, allowLowQty: true } }, (answer) => {
-      clearTimeout(timer);
-      done(chrome.runtime.lastError ? null : answer || null);
-    });
-  });
-
-  async function readProduct(item, stillMine) {
-    const tabId = await openTab(item.url);
-    await saveCurrent({ tabId });
-    const site = Core.siteName(item.supplier);
-    const end = Date.now() + SCRAPE_LIMIT_MS;
-    let loadedAt = 0;
-    try {
-      while (Date.now() < end) {
-        if (!stillMine()) throw problem('interrupted', 'Another computer took over.', { outcome: 'requeue' });
-        const tab = await chrome.tabs.get(tabId).catch(() => null);
-        if (!tab) throw WINDOW_CLOSED();
-        if (Core.isBotPage(tab.url)) throw new Error('captcha');
-        const answer = await askPage(tabId, end - Date.now());
-        if (answer) {
-          if (answer.success && answer.data) return answer.data;
-          throw new Error(answer.error || 'The page could not be read');
-        }
-        if (tab.status !== 'complete') loadedAt = 0;
-        else if (!loadedAt) loadedAt = Date.now();
-        else if (Date.now() - loadedAt > NO_ANSWER_MS) {
-          throw problem('page_failed', `${site} did not show a product page for this link. Open it to see if the product still exists.`);
-        }
-        await sleep(700);
-      }
-      throw problem('page_failed', `${site} took too long to answer. Try again.`);
-    } finally {
-      await closeTab(tabId);
-    }
   }
 
   async function refuseDuplicate(product) {
@@ -181,11 +157,14 @@
     try {
       while (!state.current?.uploaded) {
         if (Date.now() > state.current.uploadEnd) return { success: false, error: problem('page_failed', 'eBay took too long to answer. Try again.') };
-        if (!(await chrome.tabs.get(tabId).catch(() => null))) {
+        const tab = await chrome.tabs.get(tabId).catch(() => null);
+        if (!tab) {
           await sleep(500); // the answer may be on its way
           if (state.current?.uploaded) break;
-          return { success: false, error: WINDOW_CLOSED() };
+          return { success: false, error: Core.windowClosed() };
         }
+        // Our uploader does not run on eBay's sign-in page, so no answer would come.
+        if (tab.status === 'complete' && /^https:\/\/signin\.ebay\./i.test(tab.url || '')) return { success: false, error: 'You are not logged into eBay.' };
         await Promise.race([new Promise((done) => { uploadDone = done; }), sleep(2000)]);
       }
       return state.current.uploaded;
@@ -240,6 +219,14 @@
 
   // ── One item ──────────────────────────────────────────────────────────────
 
+  /** The supplier page is priced with the rules this browser keeps. They may have been changed on another computer. */
+  async function renewPricingRules() {
+    const rules = await Promise.race([root.SSPricingRuleSync.sync(true), sleep(15_000)]);
+    if (!(rules?.fetchedAt > Date.now() - OLD_RULES_MS)) {
+      throw problem('pricing_rules', 'Your pricing rules could not be loaded, so nothing was listed. Try again in a few minutes.', { outcome: 'requeue' });
+    }
+  }
+
   async function work({ claimId, item, useAiTitle }) {
     await save({ current: { claimId, item, phase: 'reading' } });
     let mine = true;
@@ -250,7 +237,11 @@
     try {
       let answer;
       try {
-        let product = Core.applyOverrides(await readProduct(item, () => mine), item.overrides);
+        await renewPricingRules();
+        const read = await root.SSPageReader.read({ item, openTab, closeTab, onTab: (tabId) => saveCurrent({ tabId }), stillMine: () => mine });
+        // Amazon asked for a human halfway: the other variations are missing.
+        if (read.variantScanBlocked) throw new Error('captcha');
+        let product = Core.leaveOutSoldOut(Core.applyOverrides(read, item.overrides));
         await saveCurrent({ summary: Core.summarizeProduct(product) });
         Core.checkProduct(product, item);
         await refuseDuplicate(product);
@@ -324,7 +315,7 @@
       let reply;
       const asked = wakes;
       try {
-        await root.SSOrderSync.ensureSignedIn();
+        await signIn();
         await endLeftover();
         if (!state.on || mine !== session) return;
         reply = await call({ action: 'claim', workerId: state.workerId, userId: state.userId, version: chrome.runtime.getManifest().version });
@@ -390,6 +381,16 @@
     };
   }
 
+  /**
+   * Is the SellerSuit window in use: is a run on, or did a stopped run leave its page open?
+   * Asks what was saved, so it is also right just after Chrome restarted this worker.
+   */
+  async function busy() {
+    await load();
+    if (state.on || running) return true;
+    return !!state.current?.tabId && !!(await chrome.tabs.get(state.current.tabId).catch(() => null));
+  }
+
   async function signOut() {
     session++;
     await load();
@@ -416,7 +417,7 @@
     if (state.on) kick();
   }
 
-  root.SSBulkRunner = { ALARM, wake, status, signOut, restore, beforeDraft, draftCreated, itemResult };
+  root.SSBulkRunner = { ALARM, wake, status, busy, signOut, restore, beforeDraft, draftCreated, itemResult, browser: { openTab, closeTab, closeWindow } };
   restore().catch((err) => console.warn('[bulk] restore', err.message));
 })(typeof window !== 'undefined' ? window : self);
 

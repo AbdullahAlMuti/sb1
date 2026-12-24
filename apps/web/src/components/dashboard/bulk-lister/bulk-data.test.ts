@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canRetry, draftLink, isStranded, itemsToRetry, pauseOf, reasonOf, reportCsv, splitRun, tally, type BulkItem, type BulkQueue } from "./bulk-data";
+import { canRetry, draftLink, inLine, isStranded, takesNewLinks, itemsToRetry, pauseOf, reasonOf, reportCsv, splitRun, tally, type BulkItem, type BulkQueue } from "./bulk-data";
 
 const at = (minutes: number) => new Date(Date.UTC(2027, 0, 1, 12, minutes)).toISOString();
 const item = (patch: Partial<BulkItem>) => ({ id: "1", status: "queued", draft_overrides: {}, supplier: "amazon", supplier_item_id: "B0", supplier_url: "https://x", finished_at: null, error_code: null, ...patch }) as BulkItem;
@@ -22,6 +22,21 @@ it("sees when no computer works on a running queue", () => {
   expect(isStranded(queue({}), now)).toBe(true);
   expect(isStranded(queue({ next_item_at: at(15) }), now)).toBe(false);
   expect(isStranded(queue({ state: "paused" }), now)).toBe(false);
+});
+
+it("starts a full run for new links when only Must Sell products are being listed", () => {
+  expect(takesNewLinks(null)).toBe(false);
+  expect(takesNewLinks(queue({ state: "idle" }))).toBe(false);
+  expect(takesNewLinks(queue({ scope: "must_sell" }))).toBe(false);
+  expect(takesNewLinks(queue({ scope: "all" }))).toBe(true);
+  expect(takesNewLinks(queue({}))).toBe(true); // before the update of the database
+  expect(takesNewLinks(queue({ state: "paused", scope: "must_sell" }))).toBe(true); // Continue runs everything
+});
+
+it("puts Must Sell first in line, as the server does", () => {
+  const at0 = { created_at: at(0) };
+  const items = [item({ id: "a", position: 1, ...at0 }), item({ id: "b", position: 9, source: "must_sell", ...at0 }), item({ id: "c", position: 0, status: "failed", ...at0 })];
+  expect(inLine(items).map((i) => i.id)).toEqual(["b", "a"]);
 });
 
 it("never offers a new try for something that may be on eBay", () => {

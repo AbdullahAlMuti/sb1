@@ -562,6 +562,7 @@ export type Database = {
           id: string
           image_url: string | null
           listing_id: string | null
+          must_sell_product_id: string | null
           position: number
           price_confirmed: boolean
           sku: string | null
@@ -589,6 +590,7 @@ export type Database = {
           id?: string
           image_url?: string | null
           listing_id?: string | null
+          must_sell_product_id?: string | null
           position?: number
           price_confirmed?: boolean
           sku?: string | null
@@ -616,6 +618,7 @@ export type Database = {
           id?: string
           image_url?: string | null
           listing_id?: string | null
+          must_sell_product_id?: string | null
           position?: number
           price_confirmed?: boolean
           sku?: string | null
@@ -649,6 +652,7 @@ export type Database = {
           pause_code: string | null
           pause_message: string | null
           rules_accepted_at: string | null
+          scope: string
           seen_at: string | null
           started_at: string | null
           state: string
@@ -665,6 +669,7 @@ export type Database = {
           pause_code?: string | null
           pause_message?: string | null
           rules_accepted_at?: string | null
+          scope?: string
           seen_at?: string | null
           started_at?: string | null
           state?: string
@@ -681,6 +686,7 @@ export type Database = {
           pause_code?: string | null
           pause_message?: string | null
           rules_accepted_at?: string | null
+          scope?: string
           seen_at?: string | null
           started_at?: string | null
           state?: string
@@ -4219,6 +4225,15 @@ export type Database = {
         }
         Returns: undefined
       }
+      must_sell_add: { Args: { p_urls: string[] }; Returns: Json }
+      must_sell_admin: { Args: never; Returns: Json }
+      must_sell_continue: { Args: never; Returns: undefined }
+      must_sell_edit: { Args: { p_action: string; p_id: string }; Returns: undefined }
+      must_sell_list: {
+        Args: { p_accept_rules?: boolean; p_ids: string[] }
+        Returns: Json
+      }
+      must_sell_set_hours: { Args: { p_hours: number }; Returns: undefined }
       remove_user_feature_override: {
         Args: { p_feature_key: string; p_reason: string; p_user_id: string }
         Returns: undefined

@@ -55,11 +55,13 @@ window.SSAliExpressAdapter = (() => {
     raw = raw || {};
     const url = raw.url || (window.location ? window.location.href : '');
     const sourceId = raw.sourceId || raw.productId || raw.itemId || productIdFromUrl(url);
+    const condition = window.SSSupplierAdapter?.conditionOf(raw);
     const product = {
       ...raw,
       sourceId: sourceId || '',
       productId: raw.productId || sourceId || '',
       supplier: raw.supplier || 'aliexpress',
+      ...(condition ? { condition } : {}),
       url,
       mainImage: raw.mainImage || (Array.isArray(raw.images) ? raw.images[0] : null) || null,
       images: Array.isArray(raw.images) ? raw.images : [],

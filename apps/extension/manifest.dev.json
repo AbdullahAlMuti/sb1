@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SellerSuit",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Create eBay listings from Amazon, Walmart and AliExpress product pages, and see your eBay orders in one dashboard.",
   "homepage_url": "http://localhost:3001",
   "permissions": [
@@ -261,7 +261,8 @@
         "http://localhost/*",
         "http://localhost:5173/*",
         "http://localhost:3000/*",
-        "http://localhost:3001/*"
+        "http://localhost:3001/*",
+        "http://localhost:3002/*"
       ],
       "js": [
         "content_scripts/bridge.js"

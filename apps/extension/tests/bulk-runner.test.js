@@ -71,8 +71,23 @@ function browser({ items = 1, page = () => ({ success: true, data: PRODUCT }), e
       }); },
     },
   };
-  win.SSOrderSync = { ensureSignedIn: async () => { if (server.signedOut) throw Object.assign(new Error('out'), { code: 'signed_out' }); } };
-  win.AuthHelper = { callEdgeFunction: async (name, body) => {
+  win.getUrls = () => ({ SUPABASE_URL: 'https://db' });
+  win.getApiKeys = () => ({ SUPABASE_ANON: 'anon' });
+  b.renewals = 0; // each one opens a dashboard tab
+  win.SSOrderSync = { ensureSignedIn: async () => {
+    if (!server.signedOut) return;
+    b.renewals++;
+    throw Object.assign(new Error('signed_out'), { syncCode: 'signed_out' }); // as order-sync-core.js does
+  } };
+  b.rules = { fetchedAt: Date.now() };
+  b.synced = 0;
+  win.SSPricingRuleSync = { sync: async () => { b.synced++; return b.rules; } };
+  const fetch = async (url) => {
+    assert.equal(url, 'https://db/auth/v1/health');
+    if (server.offline) throw new TypeError('Failed to fetch');
+    return { ok: true, status: 200 };
+  };
+  win.AuthHelper = { getAuthToken: async () => ({ token: server.signedOut ? null : 't' }), callEdgeFunction: async (name, body) => {
     if (!b.alive) return new Promise(() => {}); // a stopped worker hears nothing
     if (name === 'check-duplicate') return { data: server.duplicate || { duplicate: false }, status: 200 };
     sent.push(body);
@@ -86,15 +101,17 @@ function browser({ items = 1, page = () => ({ success: true, data: PRODUCT }), e
     return { status: 200, data: { ok: true, status: 'saved' } };
   } };
   loadInto(win, 'background/bulk-core.js');
-  // Only the worker; the listing sync helpers below it are not part of this test.
-  const whole = readFileSync(new URL('../background/listing-runner.js', import.meta.url), 'utf8');
-  const src = whole.slice(0, whole.indexOf("})(typeof window !== 'undefined' ? window : self);")) + '})(window);';
-  // eslint-disable-next-line no-new-func
-  new Function('window', 'chrome', 'crypto', 'console', 'setTimeout', 'setInterval', src)(
-    win, win.chrome, globalThis.crypto, { ...console, warn() {}, error() {} },
-    // A stopped worker's timers must not keep the test running.
-    (...a) => { const t = setTimeout(...a); t.unref(); return t; }, (...a) => { const t = setInterval(...a); t.unref(); return t; },
-  );
+  for (const file of ['page-reader.js', 'listing-runner.js']) {
+    // Only the worker; the listing sync helpers below it are not part of this test.
+    const whole = readFileSync(new URL(`../background/${file}`, import.meta.url), 'utf8');
+    const src = whole.slice(0, whole.indexOf("})(typeof window !== 'undefined' ? window : self);")) + '})(window);';
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'chrome', 'crypto', 'fetch', 'console', 'setTimeout', 'setInterval', src)(
+      win, win.chrome, globalThis.crypto, fetch, { ...console, warn() {}, error() {} },
+      // A stopped worker's timers must not keep the test running.
+      (...a) => { const t = setTimeout(...a); t.unref(); return t; }, (...a) => { const t = setInterval(...a); t.unref(); return t; },
+    );
+  }
   b.runner = win.SSBulkRunner;
   b.of = (action) => sent.filter((m) => m.action === action);
   /** Chrome stops the worker: nothing it was doing goes on. */
@@ -170,6 +187,51 @@ test('a CAPTCHA pauses the queue and keeps the item', async () => {
   assert.deepEqual([b.of('finish')[0].outcome, b.of('finish')[0].pause], ['requeue', 'captcha']);
 });
 
+test('a CAPTCHA in the middle of the variations pauses too: no draft of the part that was read', async () => {
+  const b = browser({ items: 2, page: () => ({ success: true, data: { ...PRODUCT, variantScanBlocked: true } }), server: {
+    finish: (body) => { if (body.pause) b.left = 0; return null; },
+    claim: () => (b?.left === 0 ? { status: 200, data: { status: 'paused' } } : null),
+  } });
+  await stopped(b);
+  assert.deepEqual(b.of('finish').map((m) => [m.outcome, m.pause]), [['requeue', 'captcha']]);
+  assert.equal(drafts(b), 0);
+});
+
+test('sold-out variations do not go to eBay', async () => {
+  let sent;
+  const variant = (Size, stockState) => ({ attrs: { Size: { productName: Size } }, price: 20, finalPrice: 31.5, quantity: stockState === 'in_stock' ? 1 : 0, stockState });
+  const variants = [variant('7', 'in_stock'), variant('8', 'out_of_stock'), variant('9', 'in_stock')];
+  const b = browser({ page: () => ({ success: true, data: { ...PRODUCT, inStock: undefined, hasVariants: true, variants } }), ebay: async (b2, uploadSessionId) => {
+    sent = b2.local[uploadSessionId].product;
+    await goodUpload(b2, uploadSessionId);
+  } });
+  await stopped(b);
+  assert.deepEqual(sent.variants.filter((v) => v.inStock !== false).map((v) => v.attrs.Size.productName), ['7', '9']);
+});
+
+test('eBay asks to sign in: pause at once instead of waiting five minutes', async () => {
+  const b = browser({ ebay: (_b, _s, tab) => { tab.url = 'https://signin.ebay.com/ws/eBayISAPI.dll?SignIn&ru=x'; } });
+  await stopped(b);
+  assert.deepEqual([b.of('finish')[0].outcome, b.of('finish')[0].pause], ['requeue', 'ebay_signed_out']);
+});
+
+test('each product is priced with the newest rules of the seller', async () => {
+  const b = browser({ items: 2 });
+  await stopped(b);
+  assert.equal(b.synced, 2);
+});
+
+test('old pricing rules are not used when new ones cannot be loaded', async () => {
+  for (const rules of [null, { fetchedAt: Date.now() - 3_600_000 }]) {
+    const b = browser({ start: false });
+    b.rules = rules;
+    await b.runner.wake({ userId: 'u' });
+    await stopped(b);
+    assert.equal(drafts(b), 0);
+    assert.deepEqual([b.of('finish')[0].outcome, b.of('finish')[0].code, b.of('finish')[0].pause], ['requeue', 'pricing_rules', null]);
+  }
+});
+
 test('closing the SellerSuit window pauses instead of failing every item', async () => {
   const b = browser({ ebay: (b2, _s, tab) => { b2.tabs.delete(tab.id); } });
   await stopped(b);
@@ -236,9 +298,19 @@ test('signed out of SellerSuit, or signed in as someone else', async () => {
   const out = browser({ server: { signedOut: true } });
   await stopped(out);
   assert.equal((await out.runner.status()).note, 'signed_out');
+  assert.equal(out.renewals, 1, 'and does not keep opening the dashboard');
+  assert.equal(out.alarms.size, 0);
   const other = browser({ server: { claim: () => ({ status: 409, error: 'x' }) } });
   await stopped(other);
   assert.equal((await other.runner.status()).note, 'account_changed');
+});
+
+test('without a connection it is not "signed out", and no dashboard tab opens', async () => {
+  const b = browser({ server: { signedOut: true, offline: true } });
+  await until(async () => (await b.runner.status()).note === 'offline', 'offline');
+  assert.equal((await b.runner.status()).on, true);
+  assert.equal(b.renewals, 0);
+  assert.ok(b.alarms.has('ss-bulk-run'));
 });
 
 test('signing out in the middle stops at once', async () => {
@@ -268,4 +340,46 @@ test('products lost by the old "+ Bulk" button come back', async () => {
   const b = browser({ shared, start: false });
   await until(() => !b.local.sb1BulkQueue, 'moved');
   assert.deepEqual(b.local.bulkInbox.map((i) => i.url), ['https://a/1', 'https://a/2']);
+});
+
+test('busy: from Start until the run has ended', async () => {
+  const b = browser({ start: false });
+  assert.equal(await b.runner.busy(), false);
+  await b.runner.wake({ userId: 'u' });
+  assert.equal(await b.runner.busy(), true);
+  await stopped(b);
+  await until(async () => !(await b.runner.busy()), 'not busy after the last item');
+});
+
+test('busy is right at once after Chrome stopped the worker', async () => {
+  const shared = {};
+  const first = browser({ shared, page: () => new Promise(() => {}) });
+  await until(() => first.local.bulkRun?.current?.tabId, 'reading');
+  first.kill();
+  assert.equal(await browser({ shared, start: false }).runner.busy(), true);
+});
+
+test('busy while a stopped run still has its page open, for the person to use', async () => {
+  const shared = {
+    local: { bulkRun: { on: false, note: 'signed_out', workerId: 'w', browser: 'x', windowId: 1, current: { claimId: 'c', item: { id: 'i' }, phase: 'uploading', tabId: 7 } } },
+    session: { bulkRun: 'x' }, tabs: new Map([[7, { id: 7, windowId: 1, url: 'https://www.ebay.com/', status: 'complete' }]]), windows: new Set([1]),
+  };
+  const b = browser({ shared, start: false });
+  assert.equal(await b.runner.busy(), true);
+  b.tabs.delete(7);
+  assert.equal(await b.runner.busy(), false);
+});
+
+test('the checker can use the SellerSuit window, also right after a restart', async () => {
+  const shared = {};
+  const { browser: tools } = browser({ shared, start: false }).runner;
+  const id = await tools.openTab('https://www.amazon.com/dp/B0AAAAAAAA');
+  assert.equal(shared.tabs.get(id).url, 'https://www.amazon.com/dp/B0AAAAAAAA');
+  const { browser: again } = browser({ shared, start: false }).runner; // a new worker
+  const second = await again.openTab('https://www.amazon.com/dp/B0BBBBBBBB');
+  assert.equal(shared.tabs.get(second).windowId, shared.tabs.get(id).windowId, 'one window');
+  await again.closeTab(id);
+  await again.closeTab(second);
+  await again.closeWindow();
+  assert.equal(shared.tabs.size, 0);
 });

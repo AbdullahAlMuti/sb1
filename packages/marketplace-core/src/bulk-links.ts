@@ -111,12 +111,17 @@ export function readPrice(input: string | undefined): PriceCheck {
   return price > 0 && price < 1_000_000 ? { state: "ok", price } : unclear;
 }
 
-const LINK = /https?:\/\/[^\s"'<>]+|(?:[a-z0-9-]+\.)+(?:com|us|ru|ca|de|to|co|eu|net|org)(?:\.[a-z]{2})?\/[^\s"'<>]*/gi;
+const LINK = /https?:\/\/[^\s"'<>]+|(?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s"'<>]*/gi;
+
+/** Puts a space between links pasted right after each other. A link inside another link's query (?url=https://…) stays there. */
+const separate = (line: string) => line
+  .replace(/[,;|](?=\s*(?:https?:\/\/|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}\/))/gi, " ")
+  .replace(/[^\s=](?=https?:\/\/)/gi, "$& ");
 
 /** Finds links in pasted text. A line without any link comes back as it is. */
 export function readPaste(text: string): BulkRow[] {
   return text.split(/\r?\n/).flatMap((line) => {
-    const links = line.replace(/[,;](?=\s*(?:https?:\/\/|www\.))/gi, " ").match(LINK);
+    const links = separate(line).match(LINK);
     if (links) return links.map((url) => ({ url: url.replace(/[),.;\]]+$/, "") }));
     return line.trim() ? [{ url: line.trim() }] : [];
   });

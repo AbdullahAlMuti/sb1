@@ -14,7 +14,7 @@ import { AddLinks, CheckedLinks } from "@/components/dashboard/bulk-lister/AddLi
 import { CheckOnEbayDialog, EditItemDialog, RulesDialog, type ItemEdit } from "@/components/dashboard/bulk-lister/BulkDialogs";
 import { LongList, outline, Pill, ProductRow, Tabs } from "@/components/dashboard/bulk-lister/BulkParts";
 import {
-  canRemove, count, EBAY_DRAFTS, EXTENSION_PAGE, isBusy, isStranded, itemsToRetry, nameOf, needsSeller, noteText, PACE, pauseOf, reportCsv, saveFile, splitRun, statusOf, supplierName, tally, type BulkItem,
+  canRemove, count, EBAY_DRAFTS, EXTENSION_PAGE, inLine, isBusy, isStranded, itemsToRetry, nameOf, needsSeller, NO_COMPUTER, noteText, PACE, pauseOf, reportCsv, saveFile, splitRun, statusOf, supplierName, takesNewLinks, tally, type BulkItem,
 } from "@/components/dashboard/bulk-lister/bulk-data";
 import { checkDrafts, useBulkExtension, useBulkQueue, type Draft, type Source } from "@/components/dashboard/bulk-lister/useBulkLister";
 import { primary } from "@/components/dashboard/listings/ListingDialogs";
@@ -31,6 +31,8 @@ export default function BulkLister() {
 function BulkListerPage({ userId }: { userId: string }) {
   const { queue, items, loading, failed, refresh } = useBulkQueue(userId);
   const active = queue?.state === "running" || queue?.state === "paused";
+  /** New links need no Start. */
+  const goesOn = takesNewLinks(queue);
   const { extension, worker, inbox, wake, clearInbox } = useBulkExtension(userId, queue?.state === "running");
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [adding, setAdding] = useState(false);
@@ -138,7 +140,7 @@ function BulkListerPage({ userId }: { userId: string }) {
     if (!accept && !queue?.rules_accepted_at) return setRulesFor(ready);
     setRulesFor(null);
     if (ready.length && !(await addToQueue(ready))) return;
-    if (active && ready.length) {
+    if (goesOn && ready.length) {
       toast.success(`${count(ready.length, "product")} added`);
       setAdding(false);
       return;
@@ -155,21 +157,21 @@ function BulkListerPage({ userId }: { userId: string }) {
     const { ok, data } = await change(supabase.rpc("bulk_retry", { p_ids: ids }), "Nothing was put back.");
     if (!ok) return;
     if (!data) return void toast.info("Those products are already waiting.");
-    if (active) return void toast.success(`${count(data, "product")} will be tried again`);
+    if (goesOn) return void toast.success(`${count(data, "product")} will be tried again`);
     await go([]);
   };
   const remove = (ids: string[]) => change(supabase.rpc("bulk_remove", { p_ids: ids }), "Nothing was removed.");
   const saveEdit = async (item: BulkItem, e: ItemEdit) => {
     const { ok, data } = await change(supabase.rpc("bulk_edit", { p_id: item.id, p_title: e.title, p_price: e.price, p_sku: e.sku, p_price_confirmed: e.confirmed, p_retry: e.retry }), "Your change couldn’t be saved.");
     if (ok && !data) toast.error("This product is being listed or is already waiting, so it can’t be changed now.");
-    if (ok && data && e.retry && !active) void go([]);
+    if (ok && data && e.retry && !goesOn) void go([]);
     return ok;
   };
   const resolve = async (item: BulkItem, onEbay: boolean) => {
     const { ok } = await change(supabase.rpc("bulk_resolve", { p_id: item.id, p_on_ebay: onEbay }), "Your answer couldn’t be saved.");
     if (!ok) return;
     setChecking(null);
-    if (!onEbay && !active) void go([]);
+    if (!onEbay && !goesOn) void go([]);
   };
   const copyLinks = () => navigator.clipboard.writeText(run.filter(needsSeller).map((i) => i.supplier_url).join("\n"))
     .then(() => toast.success("Links copied"), () => toast.error("Your browser blocked copying."));
@@ -190,7 +192,7 @@ function BulkListerPage({ userId }: { userId: string }) {
   const done = !active && t.done > 0 && t.waiting === 0;
   const retryIds = itemsToRetry(run);
   const pauseInfo = queue?.state === "paused" ? pauseOf(queue) : null;
-  const next = waitingItems[0];
+  const next = inLine(items)[0];
 
   const filters: Record<Tab, BulkItem[]> = {
     all: run, waiting: run.filter((i) => i.status === "queued" || isBusy(i)), saved: run.filter((i) => i.status === "listed"), you: run.filter(needsSeller), earlier,
@@ -220,9 +222,9 @@ function BulkListerPage({ userId }: { userId: string }) {
           {(pauseInfo || stranded) && (
             <div role="status" className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-amber-500/10 px-4 py-3.5">
               <div className="min-w-0 flex-1 basis-72">
-                <h2 className="font-[inherit] text-sm font-semibold">{pauseInfo?.title ?? "No computer is working on your list"}</h2>
+                <h2 className="font-[inherit] text-sm font-semibold">{pauseInfo?.title ?? NO_COMPUTER.title}</h2>
                 <p className="text-[13px] leading-5 text-foreground/80">
-                  {pauseInfo?.text ?? noteText(worker?.note) ?? "Chrome may have been closed or your computer asleep. Nothing is lost. Continue here to go on."}
+                  {pauseInfo?.text ?? noteText(worker?.note) ?? NO_COMPUTER.text}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">

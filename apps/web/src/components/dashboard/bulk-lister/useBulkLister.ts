@@ -31,7 +31,7 @@ export function useBulkQueue(userId: string) {
     },
     refetchOnWindowFocus: "always",
   });
-  return { queue: query.data?.queue ?? null, items: query.data?.items ?? [], loading: query.isLoading, failed: query.isError, refresh: query.refetch };
+  return { queue: query.data?.queue ?? null, items: query.data?.items ?? [], loading: query.isLoading, loaded: query.data !== undefined, failed: query.isError, refresh: query.refetch };
 }
 
 export interface InboxItem { id: string; url: string; title?: string | null }
@@ -84,14 +84,14 @@ export function useBulkExtension(userId: string, polling: boolean) {
     return () => clearInterval(timer);
   }, [polling]);
 
-  /** Tells this browser's extension to work on the queue. False when it did not answer. */
-  const wake = useCallback(async () => {
+  /** Tells this browser's extension to work on the queue. False when it did not answer. `left`: the page is gone, so say nothing. */
+  const wake = useCallback(async (left: () => boolean = () => false) => {
     const answer = await new Promise<WorkerState>((resolve) => {
       waiting.current = resolve;
       post({ type: "BULK_WAKE", userId });
       setTimeout(() => resolve({ success: false, error: "The extension did not answer. Refresh this page and press Continue." }), 6000);
     });
-    if (!answer.success) toast.error(answer.error || "The extension could not start.");
+    if (!answer.success && !left()) toast.error(answer.error || "The extension could not start.");
     return answer.success;
   }, [userId]);
 

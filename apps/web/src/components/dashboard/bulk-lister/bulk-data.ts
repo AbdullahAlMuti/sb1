@@ -37,6 +37,14 @@ export const statusOf = (item: BulkItem) =>
 
 export const isBusy = (i: BulkItem) => i.status === "scraping" || i.status === "uploading";
 const isWaiting = (i: BulkItem) => i.status === "queued" || isBusy(i);
+const time = (i: BulkItem) => Date.parse(i.created_at);
+const picked = (i: BulkItem) => i.source === "must_sell";
+/** Waiting items in the order bulk_claim hands them out. */
+export const inLine = (items: BulkItem[]) => items.filter((i) => i.status === "queued")
+  .sort((a, b) => Number(picked(b)) - Number(picked(a)) || a.position - b.position || time(a) - time(b) || (a.id < b.id ? -1 : 1));
+/** Links that are added now are listed without a new Start. A run from the Must Sell page leaves them waiting. */
+export const takesNewLinks = (queue: BulkQueue | null) =>
+  queue?.state === "paused" || (queue?.state === "running" && queue.scope !== "must_sell");
 /** Never "try again" for an open question: that is how a second draft is made. */
 export const reasonOf = (i: BulkItem) =>
   i.status === "needs_check" ? "The connection stopped while eBay was saving this draft. Look in your eBay drafts before you list it again." : i.error;
@@ -73,6 +81,8 @@ export function isStranded(queue: BulkQueue | null, now = Date.now()): boolean {
   const last = Math.max(...[queue.seen_at, queue.next_item_at, queue.updated_at].map((t) => (t ? Date.parse(t) : 0)));
   return now - last > 180_000;
 }
+
+export const NO_COMPUTER = { title: "No computer is working on your list", text: "Chrome may have been closed or your computer asleep. Nothing is lost. Continue here to go on." };
 
 const PAUSES: Record<string, { title: string; text: string; button?: string }> = {
   seller: { title: "Paused", text: "Waiting products are safe. Continue whenever you like." },

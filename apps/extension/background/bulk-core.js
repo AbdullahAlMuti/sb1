@@ -1,5 +1,6 @@
 // bulk-core.js — the Bulk Lister's decisions, without any browser calls, so they can be
 // tested alone. listing-runner.js does the work; the server keeps the queue.
+// readingOf and checkPage also serve the Must Sell checker.
 
 window.SSBulkCore = (() => {
   'use strict';
@@ -33,13 +34,16 @@ window.SSBulkCore = (() => {
   /** What the dashboard shows for a product. The photo stays on the supplier's site. */
   function summarizeProduct(product) {
     const p = product || {};
-    const variants = Array.isArray(p.variants) ? p.variants : [];
+    const variants = (Array.isArray(p.variants) ? p.variants : []).filter((v) => v.inStock !== false && v.priceVerified !== false);
+    // With variations: the lowest one, because the product itself shows the price of any of them.
+    const lowest = (key) => (hasVariations(p) ? Math.min(...variants.map((v) => Number.parseFloat(v[key])).filter((n) => n > 0)) : Number.parseFloat(p[key]));
+    const known = (n) => (Number.isFinite(n) && n > 0 ? n : null);
     return {
       title: p.title || null,
       image: (Array.isArray(p.images) && p.images.find((u) => typeof u === 'string' && u.startsWith('http'))) || p.mainImage || null,
       variationCount: variants.length || (p.hasVariants ? null : 1),
-      supplierPrice: Number.parseFloat(p.price) || null,
-      ebayPrice: Number.parseFloat(p.finalPrice) || null,
+      supplierPrice: known(lowest('price')),
+      ebayPrice: known(lowest('finalPrice')),
       sku: p.ebaySku || null,
     };
   }
@@ -54,25 +58,85 @@ window.SSBulkCore = (() => {
   const SITE = { amazon: 'Amazon', walmart: 'Walmart', aliexpress: 'AliExpress' };
   const siteName = (supplier) => SITE[supplier] || 'the supplier';
 
+  const windowClosed = () => problem('window_closed', 'The SellerSuit window was closed. Continue when you are ready.', { outcome: 'requeue', pause: 'window_closed' });
+
+  /** Every number the supplier uses for this product and its variations. A listing is saved under one of them. */
+  const supplierIds = (product) => [...new Set(
+    [product.asin, product.parentAsin, product.sourceId, ...(product.variants || []).flatMap((v) => [v.asin, v.supplierVariantId, v.sourceId])]
+      .filter(Boolean).map(String),
+  )];
+
+  /** True when the page shows another product than the one in the link. */
+  function isWrongPage(product, item) {
+    const want = String(item.supplierItemId || '').toUpperCase();
+    const found = supplierIds(product).map((id) => id.toUpperCase());
+    return !!want && found.length > 0 && !found.includes(want) && !String(product.url || '').toUpperCase().includes(want);
+  }
+
+  /** Throws when the page shows another product than the one in the link. */
+  function checkPage(product, item) {
+    if (isWrongPage(product, item)) {
+      throw problem('wrong_page', `${siteName(item.supplier)} opened a different product than the one in your link. Check the link.`);
+    }
+  }
+
+  /** A currency code, or '' for anything else. XXX: another sign than a dollar, so no code either. */
+  const codeOf = (currency) => {
+    const code = String(currency || '').toUpperCase();
+    return /^[A-Z]{3}$/.test(code) && code !== 'XXX' ? code : '';
+  };
+
+  const notUsd = (site, saw) => problem('not_usd', `${saw} Set ${site} to US dollars and deliver to a US ZIP code first.`);
+
+  /** Outside the US, amazon.com can send the browser to the shop of that country. Its prices and stock are not ours. */
+  function checkShop(url, item) {
+    const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+    const host = hostOf(url);
+    if (hostOf(item.url) === 'amazon.com' && /^amazon\./.test(host) && host !== 'amazon.com') throw notUsd('Amazon', `Amazon opened ${host}, its shop for another country.`);
+  }
+
+  /** Throws when the site shows this browser another currency, also on a sold-out page: that stock is for another country too. */
+  function checkSiteCurrency(product, supplier) {
+    if (readingOf(product).currency === 'USD') return;
+    const other = [product, ...(product.variants || [])].map((p) => codeOf(p.currency)).find((code) => code && code !== 'USD');
+    if (other) throw notUsd(siteName(supplier), `${siteName(supplier)} showed the price in ${other}.`);
+  }
+
+  /** Throws when a price that would be used is not certainly in US dollars. */
+  function checkCurrency(product, site) {
+    const offers = hasVariations(product) ? product.variants.filter((v) => stockOf(v) !== 'out_of_stock' && v.priceVerified !== false) : [product];
+    for (const p of offers) {
+      // A reader without this field at all is one that only reads US pages.
+      if (!(Number.parseFloat(p.price) > 0) || (p.currency === undefined && product.currency === undefined)) continue;
+      const code = codeOf(p.currency || product.currency);
+      if (code === 'USD') continue;
+      throw code ? notUsd(site, `${site} showed the price in ${code}.`)
+        : problem('not_usd', `${site} did not show the currency. Set it to US dollars, then try again.`);
+    }
+  }
+
+  /** Marks the sold-out variations, so the uploader leaves them out, as the Must Sell card does. */
+  function leaveOutSoldOut(product) {
+    if (!hasVariations(product)) return product;
+    const variants = product.variants.map((v) => (stockOf(v) === 'out_of_stock' ? { ...v, inStock: false } : v));
+    const left = variants.filter((v) => v.inStock !== false && v.priceVerified !== false);
+    if (left.length !== 1) return { ...product, variants };
+    // A draft with one variation has no choice to show, so its details must say which one it is.
+    const options = Object.entries(left[0].attrs || left[0].specs || {}).map(([name, value]) => [name, String(value?.productName ?? value)]);
+    return { ...product, variants, specs: { ...(product.specs || product.specifications), ...Object.fromEntries(options) } };
+  }
+
   /** Throws when this product must not be listed. Runs before eBay is contacted. */
   function checkProduct(product, item) {
     const site = siteName(item.supplier);
-    const want = String(item.supplierItemId || '').toUpperCase();
-    const found = [product.asin, product.parentAsin, product.sourceId, ...(product.variants || []).flatMap((v) => [v.asin, v.supplierVariantId, v.sourceId])]
-      .filter(Boolean).map((id) => String(id).toUpperCase());
-    if (want && found.length && !found.includes(want) && !String(product.url || '').toUpperCase().includes(want)) {
-      throw problem('wrong_page', `${site} opened a different product than the one in your link. Check the link.`);
-    }
+    checkPage(product, item);
     if (!product.title) throw problem('page_failed', `The product page on ${site} could not be read. Open the link to see if the product still exists.`);
 
     const variations = hasVariations(product) ? product.variants : null;
-    if (variations ? variations.every((v) => v.inStock === false) : product.inStock === false) {
+    if ((variations || [product]).every((p) => stockOf(p) === 'out_of_stock')) {
       throw problem('out_of_stock', `Out of stock on ${site}.`, { outcome: 'skipped' });
     }
-    const currency = String(product.currency || 'USD').toUpperCase();
-    if (/^[A-Z]{3}$/.test(currency) && currency !== 'USD') {
-      throw problem('not_usd', `${site} showed the price in ${currency}. Set ${site} to US dollars and a US delivery address, then try again.`);
-    }
+    checkCurrency(product, site);
     if (!(product.images || []).some((u) => typeof u === 'string' && /^(https?:|data:image)/.test(u))) {
       throw problem('photos', `No product photo was found on ${site}.`);
     }
@@ -87,6 +151,49 @@ window.SSBulkCore = (() => {
         throw problem('below_cost', `Your eBay price $${price.toFixed(2)} is not above the cost $${cost.toFixed(2)}.`);
       }
     }
+  }
+
+  /** 'in_stock', 'out_of_stock', or null when the page did not say. */
+  function stockOf(p) {
+    if (p.stockState !== undefined) return p.stockState;
+    if (p.inStock === false || p.stockCount === 0) return 'out_of_stock';
+    // AliExpress says it with a quantity of 0. The Amazon readers also give 0 to what they could not read.
+    if (p.quantity === 0 && p.inStock !== true) return p.priceVerified === false ? null : 'out_of_stock';
+    return 'in_stock';
+  }
+
+  /** What a page says about a product, as the Must Sell server wants it. Empty (null): the page did not say. */
+  function readingOf(product) {
+    const variations = hasVariations(product) ? product.variants : null;
+    const all = variations || [product];
+    const costOf = (p) => Number.parseFloat(p.price) || 0;
+    // The variations the uploader would list, without the ones that are sold out.
+    const offers = all.filter((p) => stockOf(p) !== 'out_of_stock' && p.priceVerified !== false && costOf(p) > 0);
+    const costs = offers.map(costOf);
+    const currencies = [...new Set(offers.map((p) => codeOf(p.currency || product.currency)))];
+    const states = all.map(stockOf);
+    const inStock = states.includes('in_stock');
+    const soldOut = states.every((state) => state === 'out_of_stock');
+
+    // The product's own number is about the variation on the screen, so variations need a number each.
+    const counts = (variations ? offers : all).map((p) => p.stockCount);
+    const counted = inStock && counts.length > 0 && counts.every((n) => Number.isInteger(n) && n > 0);
+
+    return {
+      title: product.title || null,
+      images: (product.images || []).filter((u) => typeof u === 'string').map((u) => u.replace(/^(http:)?\/\//i, 'https://')).filter((u) => /^https:\/\//i.test(u)),
+      supplierIds: supplierIds(product),
+      priceMin: costs.length ? Math.min(...costs) : null,
+      priceMax: costs.length ? Math.max(...costs) : null,
+      currency: (currencies.length === 1 && currencies[0]) || null,
+      condition: product.condition || null,
+      shippingCost: product.shippingCost ?? null,
+      stockState: inStock ? 'in_stock' : soldOut ? 'out_of_stock' : null,
+      stockCount: counted ? counts.reduce((sum, n) => sum + n, 0) : null,
+      rating: product.rating ?? null,
+      reviewCount: product.reviewCount ?? null,
+      variationCount: variations ? offers.length || variations.length : 1,
+    };
   }
 
   // The uploader and the page readers report plain text. First match wins.
@@ -142,5 +249,5 @@ window.SSBulkCore = (() => {
   /** A page that will never show the product: the supplier's own check for robots. */
   const isBotPage = (url) => /\/errors\/validateCaptcha|walmart\.com\/blocked|\/_____tmd_____\/|\/punish/i.test(String(url || ''));
 
-  return { applyOverrides, summarizeProduct, problem, checkProduct, outcomeOf, uploadOutcome, isBotPage, siteName };
+  return { applyOverrides, summarizeProduct, problem, windowClosed, isWrongPage, checkPage, checkShop, checkSiteCurrency, checkProduct, leaveOutSoldOut, readingOf, outcomeOf, uploadOutcome, isBotPage, siteName };
 })();

@@ -65,9 +65,12 @@ function details(item: BulkItem) {
   const variations = (item.variation_count ?? 0) > 1 ? `${item.variation_count} variations` : null;
   const prices = [cost ? `Cost ${money(cost)}` : null, price ? `eBay price ${money(price)}` : null, variations].filter(Boolean).join(" · ");
   return (
-    <a href={item.supplier_url} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">
-      {prices || item.supplier_url.replace(/^https:\/\/(www\.)?/, "")}
-    </a>
+    <>
+      {item.source === "must_sell" && <span className="font-medium text-foreground">Must Sell · </span>}
+      <a href={item.supplier_url} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">
+        {prices || item.supplier_url.replace(/^https:\/\/(www\.)?/, "")}
+      </a>
+    </>
   );
 }
 

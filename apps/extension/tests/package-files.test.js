@@ -61,7 +61,7 @@ describe('store package files', () => {
   });
 
   test('leaves out bundled sources but keeps files the browser loads directly', () => {
-    for (const path of ['background/index.js', 'suppliers/amazon/adapter.js', 'ui/popup_fix.css']) {
+    for (const path of ['background/index.js', 'background/page-reader.js', 'background/must-sell-checker.js', 'suppliers/amazon/adapter.js', 'ui/popup_fix.css']) {
       assert.equal(isLeftOut(path), true, path);
     }
     for (const path of ['manifest.json', 'ui/editor-popup.html', 'src/image-uploader.js', 'common/config.js', 'content_scripts/ebay_prelist.js']) {

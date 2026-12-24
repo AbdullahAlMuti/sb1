@@ -48,10 +48,12 @@ window.SSWalmartAdapter = (() => {
     const url = raw.url || (window.location ? window.location.href : '');
     const idMatch = /\/ip\/(?:[^/]+\/)?(\d+)/.exec(url || '');
     const sourceId = raw.sourceId || raw.itemId || (idMatch ? idMatch[1] : '');
+    const condition = window.SSSupplierAdapter?.conditionOf(raw);
     const product = {
       ...raw, // passthrough: title, description, specifications, ...
       sourceId,
       supplier: raw.supplier || 'walmart',
+      ...(condition ? { condition } : {}),
       url,
       // Contract defaults — SSSupplierAdapter.validate requires arrays
       images: Array.isArray(raw.images) ? raw.images : [],

@@ -67,15 +67,36 @@ window.SSAliExpressScraper = (() => {
     return match ? parseFloat(match[0]) : null;
   }
 
-  function currencyFrom(value, fallback = 'USD') {
-    if (!value || typeof value !== 'object') return fallback;
-    return (
-      value.currencyCode ||
-      value.currency ||
-      value.currencySymbol ||
-      value.code ||
-      fallback
-    );
+  /** What stands before or after the number in a price text, or the whole text without a number. */
+  function currencySign(value) {
+    const [, before, after] = value.match(/^(\D*)\d(?:.*\d)?(\D*)$/) || [null, value, ''];
+    return before.trim() || after.trim();
+  }
+
+  /**
+   * First currency code named by the given texts or price objects; null when none does.
+   * "US $" is clear, but "$" alone is not: many countries use it.
+   * XXX (the official code for "no currency") when they show another sign, such as "€", or two
+   * answers. It is refused like any other currency; null would pass for USD in the side panel.
+   */
+  function currencyFrom(...sources) {
+    let otherSign = false;
+    for (const source of sources) {
+      const names =
+        source && typeof source === 'object'
+          ? [source.currencyCode, source.currency, source.currencySymbol, source.code, source.formatedAmount, source.formatedPrice]
+          : [source];
+      const codes = new Set();
+      for (const sign of names.map((name) => currencySign(text(name)))) {
+        if (/^US ?\$|^USD ?\$/i.test(sign)) codes.add('USD');
+        else if (/^[A-Z]{3}$/i.test(sign)) codes.add(sign.toUpperCase());
+        else if (sign && sign !== '$') otherSign = true;
+      }
+      if (!codes.size) continue;
+      const [code] = codes;
+      return code === 'USD' && (otherSign || codes.size > 1) ? 'XXX' : code;
+    }
+    return otherSign ? 'XXX' : null;
   }
 
   // ─── Data embedded in the page's scripts ───────────────────────────────────
@@ -309,12 +330,12 @@ window.SSAliExpressScraper = (() => {
     );
   }
 
-  /** Stock of one SKU; 1 when the page does not say. */
-  function skuQuantity(sku) {
+  /** Stock of one SKU; null when the page does not say. */
+  function skuStock(sku) {
     const val = sku.skuVal || sku;
     const raw = val.availQuantity ?? val.inventory ?? val.stock ?? sku.quantity;
-    const parsed = parseInt(raw, 10);
-    return Number.isFinite(parsed) ? parsed : 1;
+    const digits = text(raw).replace(/,/g, '');
+    return /^\d+$/.test(digits) ? Number(digits) : null; // "2K+" is not a number
   }
 
   /** One row per SKU, or a single "selected only" row when no SKU data is found. */
@@ -352,19 +373,27 @@ window.SSAliExpressScraper = (() => {
         if (option.image) images.push(option.image);
       });
       if (!Object.keys(optionValues).length && prices.length > 1) return;
-      const price = skuAmount(sku) ?? product.price ?? 0;
+      const ownPrice = skuAmount(sku);
+      const price = ownPrice ?? product.price ?? 0;
+      const val = sku.skuVal || sku;
+      const currency = ownPrice == null
+        ? product.currency
+        : currencyFrom(val.skuAmount, val.actSkuCalPrice, val.discountPrice, val.price, val, product.currency);
+      const stockCount = skuStock(sku);
+      const quantity = stockCount ?? 1;
       variants.push({
         supplierVariantId: text(sku.skuId || sku.id || sku.skuPropIds || skuAttr || `aliexpress-${index}`),
         sourceSku: text(sku.skuId || sku.id || skuAttr || ''),
         optionValues,
         price,
         raw_supplier_price: price,
-        currency: product.currency || currencyFrom(sku.skuVal || sku),
-        quantity: skuQuantity(sku),
+        currency,
+        quantity,
+        stockCount,
         images: uniq(images),
         finalImages: uniq(images),
         img: images[0] || product.mainImage || null,
-        available: skuQuantity(sku) > 0,
+        available: quantity > 0,
       });
     });
 
@@ -376,8 +405,9 @@ window.SSAliExpressScraper = (() => {
         optionValues: {},
         price: product.price || 0,
         raw_supplier_price: product.price || 0,
-        currency: product.currency || 'USD',
+        currency: product.currency || null,
         quantity: 1,
+        stockCount: null,
         images: product.images || [],
         finalImages: product.images || [],
         img: product.mainImage || null,
@@ -414,11 +444,13 @@ window.SSAliExpressScraper = (() => {
       cleanPrice(priceComponent.formatedPrice) ??
       cleanPrice(ldProduct?.offers?.price) ??
       cleanPrice(meta(doc, ['meta[property="product:price:amount"]']));
-    const currency =
-      currencyFrom(priceComponent.discountPrice || priceComponent.origPrice || priceComponent, '') ||
-      text(ldProduct?.offers?.priceCurrency) ||
-      meta(doc, ['meta[property="product:price:currency"]']) ||
-      'USD';
+    const currency = currencyFrom(
+      priceComponent.discountPrice,
+      priceComponent.origPrice,
+      priceComponent,
+      ldProduct?.offers?.priceCurrency,
+      meta(doc, ['meta[property="product:price:currency"]'])
+    );
     const images = extractImages(objects, doc);
     const specs = extractSpecs(objects, doc);
     const description =
@@ -454,10 +486,20 @@ window.SSAliExpressScraper = (() => {
       specifications: specs,
       seller,
       shipping,
+      // "Free shipping over $10" is not free.
+      shippingCost: /^free shipping$/i.test(shipping.text) ? 0 : null,
       scrapedAt: Date.now(),
     };
     product.variants = extractVariants(objects, product);
     product.hasVariants = product.variants.length > 1;
+    if (!product.hasVariants && !product.price) {
+      product.price = product.variants[0].price;
+      product.currency = product.variants[0].currency;
+    } else {
+      product.currency = currency ?? product.variants[0].currency;
+    }
+    // With several variants each one has its own number.
+    product.stockCount = product.hasVariants ? null : product.variants[0].stockCount;
     product.variantExtractionStatus = product.hasVariants ? 'complete' : 'selected-only';
     if (product.variantExtractionStatus === 'selected-only') {
       product.variantExtractionWarnings = ['Only the currently selected AliExpress variant was available.'];
@@ -465,9 +507,41 @@ window.SSAliExpressScraper = (() => {
     return product;
   }
 
+  // ─── The page in this tab ──────────────────────────────────────────────────
+
+  /**
+   * AliExpress can ask for a human at the product's own address: as a page of its own, or
+   * in a frame on top of the product. Only these two are certain; anything else is not called one.
+   */
+  function asksForHuman() {
+    // A person must be able to see it: a frame can also be there with no size or invisible.
+    const shown = (frame) => {
+      const { width, height } = frame.getBoundingClientRect();
+      return width > 50 && height > 50 && frame.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) !== false;
+    };
+    return document.querySelectorAll('script[src*="/sufei-punish/"][src*="/punishpage"]').length > 0
+      || Array.from(document.querySelectorAll('iframe[src*="/_____tmd_____/punish"]')).some(shown);
+  }
+
+  /** Reads the page. A page without a price gets a few seconds: the check for humans can open late. */
+  async function readPage() {
+    for (const end = Date.now() + 4000; ; await new Promise((done) => setTimeout(done, 500))) {
+      if (asksForHuman()) {
+        throw new Error('AliExpress CAPTCHA detected — AliExpress is asking you to confirm you are human. Complete the check on AliExpress, then try again');
+      }
+      const last = Date.now() >= end;
+      try {
+        const product = extractProductDocument(document, window.location.href);
+        if (product.price || last || product.variants.some((v) => v.price > 0)) return product;
+      } catch (err) {
+        if (last || !productIdFromUrl(window.location.href)) throw err;
+      }
+    }
+  }
+
   /** The product with only its first variant. */
   async function scrapeSingleProduct() {
-    const product = extractProductDocument(document, window.location.href);
+    const product = await readPage();
     product.variants = product.variants.slice(0, 1);
     product.hasVariants = false;
     product.variantExtractionStatus = product.variantExtractionStatus || 'selected-only';
@@ -475,7 +549,7 @@ window.SSAliExpressScraper = (() => {
   }
 
   async function scrapeProductWithVariants() {
-    return extractProductDocument(document, window.location.href);
+    return readPage();
   }
 
   return {

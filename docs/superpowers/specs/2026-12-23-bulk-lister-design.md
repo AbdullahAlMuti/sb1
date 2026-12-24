@@ -182,7 +182,7 @@ on/off switch in admin, so it can be turned on later without a new release.
 "Worldwide" here means sellers anywhere, selling on eBay.com.
 
 - **Prices:** suppliers may show local currency to a seller outside the US. We cannot convert yet,
-  so the item fails with "Set the supplier site to US dollars and a US delivery address", with a
+  so the item fails with "Set the supplier site to US dollars and deliver to a US ZIP code first", with a
   short guide per supplier. This guide is also shown before the first run.
 - **CSV files:** comma, semicolon and tab separators; quoted text; Excel's UTF-8 files; accents.
 - **Numbers:** `1,299.00`, `1.299,00` and `12,99` are read correctly. A truly unclear value such as

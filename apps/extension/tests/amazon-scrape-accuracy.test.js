@@ -86,12 +86,38 @@ describe('currency + shipping', () => {
     assert.equal(us._internals._resolveCurrency('£'), 'GBP');
   });
 
+  // Amazon.com shows these to visitors from other countries.
+  test('a currency named by its code is kept, and an unknown sign is never taken for USD', () => {
+    const us = load(docWithPrices({}))._internals;
+    assert.equal(us._resolveCurrency('BDT'), 'BDT');
+    assert.equal(us._resolveCurrency('₺'), '₺');
+    const pay = priceEl({ cls: 'a-price priceToPay', text: 'BDT 2,300.00' });
+    const parts = { '.a-price-symbol': 'BDT\u00a0', '.a-offscreen': 'BDT 2,300.00', '.a-price-whole': '2,300.', '.a-price-fraction': '00' };
+    pay.querySelector = (sel) => (parts[sel] ? { textContent: parts[sel] } : null);
+    const page = load(docWithPrices({ '.priceToPay': [pay] }))._internals;
+    const { priceAmount, currencySymbol } = page._getBuyboxFromDom();
+    assert.deepEqual([priceAmount, page._resolveCurrency(currencySymbol)], [2300, 'BDT']);
+  });
+
   test('shipping cost parsed from the delivery message', () => {
     const { _parseShippingCost } = load(docWithPrices({}))._internals;
     assert.equal(_parseShippingCost('$6.99 delivery Thursday, November 19'), 6.99);
-    assert.equal(_parseShippingCost('FREE delivery Friday, November 20 on orders shipped by Amazon over $35'), 0);
+    assert.equal(_parseShippingCost('FREE delivery Friday, November 20'), 0);
+    assert.equal(_parseShippingCost('FREE delivery Friday, November 20. Order within 5 hrs 3 mins. Or Prime members get FREE delivery Tomorrow.'), 0);
     assert.equal(_parseShippingCost('Delivery Friday'), null);
     assert.equal(_parseShippingCost(''), null);
+  });
+
+  test('free delivery with a condition is not free', () => {
+    const { _parseShippingCost } = load(docWithPrices({}))._internals;
+    for (const text of [
+      'FREE delivery Friday, November 20 on orders shipped by Amazon over $35',
+      'FREE delivery Friday, November 20 on orders shipped by Amazon over $35. Or fastest delivery Tomorrow, November 17. Order within 5 hrs',
+      'FREE delivery Friday on your first order',
+      'FREE delivery Tomorrow for Prime members',
+      'Prime members get FREE delivery Tomorrow',
+      'FREE Shipping on eligible orders',
+    ]) assert.equal(_parseShippingCost(text), null, text);
   });
 });
 
@@ -231,6 +257,84 @@ describe('scrapeProductWithVariants — no fabricated variant prices', () => {
     assert.equal(p.variants.filter(v => v.priceVerified).length, 2);
     assert.equal(p.unverifiedVariantCount, 4);
   });
+});
+
+// Must Sell shows this to sellers: "not read" must never become "out of stock".
+describe('variations that could not be read', () => {
+  /** Three variations: the one on the screen is priced but sold out. */
+  const scan = async (availabilityOfOthers) => {
+    const { doc } = scanDoc({ n: 3, pageBuybox: 10, iframePrice: () => null });
+    const asin = 'B0VAR00000';
+    const availability = (text) => ({ querySelector: () => null, innerText: text });
+    const onPage = doc.querySelector;
+    doc.querySelector = (sel) => {
+      if (sel.includes('input#ASIN')) return { value: asin };
+      if (sel === '#availability') return availability('Temporarily out of stock.');
+      const el = onPage(sel);
+      return el && sel.startsWith('.twister-plus') ? { textContent: el.textContent.replace('B0PARENT000', asin) } : el;
+    };
+    const { createElement } = doc;
+    doc.createElement = () => {
+      const frame = createElement();
+      const inner = Object.getOwnPropertyDescriptor(frame, 'contentDocument').get;
+      return Object.defineProperty({ style: {}, src: '', setAttribute() {}, remove() {} }, 'contentDocument', {
+        get() {
+          if (availabilityOfOthers === null) return null; // the page never loads
+          const page = inner.call(frame) || {};
+          return { ...page, body: {}, querySelectorAll: () => [], querySelector: (sel) => {
+            if (sel.includes('input#ASIN')) return { value: this.src.match(/\/dp\/([A-Z0-9]+)/)[1] };
+            return sel === '#availability' && availabilityOfOthers ? availability(availabilityOfOthers) : null;
+          } };
+        },
+      });
+    };
+    const raw = await load(doc).scrapeProductWithVariants({ minQty: 0, allowLowQty: true, variantTimeoutMs: 300 });
+    const win = makeWindow();
+    for (const file of ['suppliers/core/supplier-adapter.js', 'suppliers/core/registry.js', 'suppliers/amazon/adapter.js', 'background/bulk-core.js']) loadInto(win, file);
+    assert.deepEqual(raw.variants.map((v) => [v.price, v.priceVerified, v.quantity]), [[10, true, 0], [null, false, 0], [null, false, 0]]);
+    assert.ok(raw.variants.every((v) => !Object.keys(v).some((key) => key.startsWith('_'))));
+    return win.SSBulkCore.readingOf(win.SSAmazonAdapter.normalize(raw)).stockState;
+  };
+
+  test('pages that did not load: unknown', async () => assert.equal(await scan(null), null));
+  test('pages without a price that say nothing about stock: unknown', async () => assert.equal(await scan(''), null));
+  test('pages that say it is unavailable: out of stock', async () => assert.equal(await scan('Currently unavailable.'), 'out_of_stock'));
+});
+
+// The Bulk Lister skips a product when every variation is sold out. A price without a clear word about stock is not that.
+describe('variations with a price that are not in stock', () => {
+  const ends = async (shown, others) => {
+    const { doc } = scanDoc({ n: 3, pageBuybox: 10, iframePrice: () => 25 });
+    const says = (page, asin, text) => {
+      const onPage = page.querySelector;
+      return { ...page, querySelector: (sel) => {
+        if (sel.includes('input#ASIN')) return { value: asin };
+        if (sel === '#availability') return { querySelector: () => null, innerText: text };
+        const el = onPage(sel);
+        return el && sel.startsWith('.twister-plus') ? { textContent: el.textContent.replace('B0PARENT000', asin) } : el;
+      } };
+    };
+    const { createElement } = doc;
+    const page = says(doc, 'B0VAR00000', shown);
+    page.createElement = () => {
+      const frame = createElement();
+      const inner = Object.getOwnPropertyDescriptor(frame, 'contentDocument').get;
+      return Object.defineProperty({ style: {}, src: '', setAttribute() {}, remove() {} }, 'contentDocument', {
+        get() { frame.src = this.src; return says(inner.call(frame), this.src.match(/\/dp\/([A-Z0-9]+)/)[1], others); },
+      });
+    };
+    const product = await load(page).scrapeProductWithVariants({ minQty: 0, allowLowQty: true, variantTimeoutMs: 300 });
+    assert.deepEqual(product.variants.map((v) => [v.price, v.priceVerified]), [[10, true], [25, true], [25, true]]);
+    const { SSBulkCore } = loadInto(makeWindow(), 'background/bulk-core.js');
+    try {
+      SSBulkCore.checkProduct({ ...product, images: ['https://x/1.jpg'] }, { supplier: 'amazon', supplierItemId: 'B0VAR00000' });
+      return 'ok';
+    } catch (err) { return err.bulk.code; }
+  };
+
+  test('every page says out of stock: skipped', async () => assert.equal(await ends('Temporarily out of stock.', 'Currently unavailable.'), 'out_of_stock'));
+  test('one can be bought: not skipped', async () => assert.equal(await ends('Temporarily out of stock.', 'In Stock'), 'ok'));
+  test('words we do not know: not skipped', async () => assert.equal(await ends('Ships in 3 to 5 weeks.', 'Order now, delivery in May.'), 'ok'));
 });
 
 describe('_baseFields — description fallbacks', () => {
@@ -390,5 +494,33 @@ describe('Amazon bot checkpoint', () => {
       );
       assert.ok(calls <= 2, `kept requesting after the checkpoint (${calls} calls)`);
     } finally { globalThis.fetch = prevFetch; globalThis.DOMParser = prevParser; }
+  });
+});
+
+describe('stock number', () => {
+  const page = (availability) => ({
+    body: { innerText: '' },
+    querySelector(sel) {
+      if (sel === '#availability') return { querySelector: () => null, innerText: availability };
+      if (sel === '#productTitle') return { textContent: 'Test Product' };
+      if (sel === 'select[name="quantity"]') return { querySelectorAll: () => [{ value: '1' }, { value: '30' }] };
+      return null;
+    },
+    querySelectorAll: () => [],
+  });
+
+  test('only the number Amazon writes counts', () => {
+    const { _stockLeft } = load(docWithPrices({}))._internals;
+    assert.equal(_stockLeft('Only 3 left in stock - order soon.'), 3);
+    assert.equal(_stockLeft('Only 12 left in stock (more on the way).'), 12);
+    for (const text of ['In Stock', '', 'Usually ships within 2 to 3 days', 'Currently unavailable.']) assert.equal(_stockLeft(text), null, text);
+  });
+
+  test('the product carries it, and never the quantity picker', async () => {
+    for (const scan of ['scrapeProductWithVariants', 'scrapeSingleProduct']) {
+      assert.equal((await load(page('Only 3 left in stock - order soon.'))[scan]()).stockCount, 3, scan);
+      const plenty = await load(page('In Stock'))[scan]();
+      assert.deepEqual([plenty.stockCount, plenty.quantity, plenty.inStock], [null, 30, true], scan);
+    }
   });
 });

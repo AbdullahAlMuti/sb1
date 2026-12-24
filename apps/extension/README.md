@@ -79,7 +79,8 @@ It saves **drafts only**. The list lives in our database; the extension only doe
 1. The dashboard page saves the links and starts the list.
 2. `bridge.js` sends `BULK_WAKE` to the background worker. An alarm also wakes it every minute.
 3. `background/listing-runner.js` asks the `bulk-lister` function for one item.
-4. It opens the supplier page in its own window, reads the product and checks it.
+4. It opens the supplier page in its own window, has it read (`background/page-reader.js`) and checks
+   the product.
 5. It gives the product to the normal uploader (step 7 above).
 6. **Before the draft is created**, the uploader asks the server (`BULK_BEFORE_DRAFT`). Without a
    clear yes, nothing is sent to eBay.
@@ -98,9 +99,14 @@ A problem that would stop every product, such as a CAPTCHA, being signed out of 
 in a row, pauses the whole list.
 
 - Decisions and texts for the seller: `background/bulk-core.js` (no browser calls, easy to test)
-- Opening pages, crash recovery: `background/listing-runner.js`
-- Database rules: `supabase/migrations/20261228090000_bulk_lister_queue.sql`
+- Reading a supplier page: `background/page-reader.js`. It is the only page reader; do not write a second one
+- The window, the queue, crash recovery: `background/listing-runner.js`
+- Database rules: `supabase/migrations/20261228090000_bulk_lister_queue.sql` and the newer
+  `20261229090000_must_sell.sql`, which holds the working `bulk_claim` and `bulk_start`
 - Design and reasons: `docs/superpowers/specs/2026-12-23-bulk-lister-design.md`
+
+A click on "List it" on the Must Sell page goes into this same queue, through `must_sell_list`. The
+worker sees no difference.
 
 ## 6. Other features
 
@@ -109,6 +115,10 @@ in a row, pauses the whole list.
 - **Sign-in:** the seller signs in to the dashboard. `bridge.js` passes the SellerSuit session to the
   background worker, which checks it with the `auth-status` function before trusting it. See
   `common/auth-helper.js`. This is the SellerSuit sign-in, never the eBay one.
+- **Must Sell checker:** `background/must-sell-checker.js`. For admins only. The admin site switches it
+  on: with its switch, or by itself when products are added and no computer checks yet. Once a minute it asks `must-sell-check` for one product, has the page
+  read by `page-reader.js` and sends what it says. It waits while the Bulk Lister works, and stops at a
+  CAPTCHA. Only `admin.sellersuit.com` can switch it (`answerAdmin` in `bridge.js`).
 - **Prices:** the formula is only in `suppliers/core/pricing-core.js`. The build copies it to
   `supabase/functions/_shared/pricing-core.js`, so the server gets the same result. Never edit the
   copy. `ui/calculator.js` is a what-if tool and does not price listings.
@@ -122,6 +132,7 @@ in a row, pauses the whole list.
 | How Amazon is read | `content_scripts/amazon-scraper-v2.js`; the older `amazon-variant-scraper.js` is the backup |
 | How Walmart is read | `content_scripts/walmart-variant-scraper.js`, `walmart_injector.js` |
 | How AliExpress is read | `content_scripts/aliexpress_scraper.js` |
+| Used and refurbished goods on Walmart and AliExpress | `conditionOf` in `suppliers/core/supplier-adapter.js` |
 | Product photos | `common/images/`, `common/amazon_image_extractor.js` |
 | What is sent to eBay | `common/ebay-listing-api.js` |
 | Photo upload to eBay | `common/ebay-photo-uploader.js` |
@@ -130,6 +141,7 @@ in a row, pauses the whole list.
 | A message between parts | `background/message-router.js` |
 | Server addresses and settings | `common/config.js`, `config.dev.js`, `config.prod.js` (keep all three in step) |
 | Bulk Lister reasons and texts | `background/bulk-core.js` |
+| What the Must Sell list gets from a product page | `readingOf` in `background/bulk-core.js` |
 | The product card on search pages | `content_scripts/listing_card_injector.js` |
 | A new supplier | `docs/HOW_TO_ADD_SUPPLIER.md` |
 

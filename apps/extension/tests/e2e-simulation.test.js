@@ -119,6 +119,21 @@ describe('E2E case: missing / invalid price is blocked before reaching eBay', ()
   });
 });
 
+describe('is the seller signed in to eBay?', () => {
+  // Signed out, eBay sends the browser to its sign-in site, and there a page script cannot follow.
+  const signedIn = async (answers) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async (_url, { redirect }) => {
+      if (!answers[redirect]) throw new TypeError('Failed to fetch');
+      return answers[redirect];
+    };
+    try { return await loadPipeline().EbayListingApiHelper.checkEbayAuth(); } finally { globalThis.fetch = real; }
+  };
+  test('yes', async () => assert.equal(await signedIn({ follow: { url: 'https://www.ebay.com/sh/lst/active' } }), true));
+  test('no: eBay sends them to its sign-in site', async () => assert.equal(await signedIn({ manual: { type: 'opaqueredirect', url: '' } }), false));
+  test('no connection is not "signed out"', async () => assert.equal(await signedIn({}), true));
+});
+
 describe('E2E case: product with and without supplier ID → SKU always generated', () => {
   test('with ID: readable supplier-prefixed SKU', () => {
     const win = loadPipeline();

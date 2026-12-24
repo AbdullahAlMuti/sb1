@@ -259,7 +259,7 @@ export default function ProductsPage() {
         <div className="flex flex-wrap gap-1">
           <StatusBadge value={r.status} />
           {r.is_must_sell && (
-            <StatusBadge value={`Must Sell${r.must_sell_source === "auto" ? " (auto)" : ""}`} className="border-orange-200 bg-orange-50 text-orange-700" />
+            <StatusBadge value={`Our pick${r.must_sell_source === "auto" ? " (auto)" : ""}`} className="border-orange-200 bg-orange-50 text-orange-700" />
           )}
           {isPublished(r) ? <StatusBadge value="on user page" className="border-emerald-200 bg-emerald-50 text-emerald-700" /> : <StatusBadge value="hidden" />}
         </div>
@@ -285,7 +285,7 @@ export default function ProductsPage() {
             variant="ghost"
             size="icon"
             className="h-8 w-8"
-            title={r.is_must_sell ? "Remove from must-sell" : "Mark as must-sell"}
+            title={r.is_must_sell ? "Remove from our picks" : "Mark as our pick"}
             onClick={() =>
               quickToggle.mutate({
                 row: r,
@@ -329,8 +329,8 @@ export default function ProductsPage() {
   ];
 
   const bulkActions: { label: string; patch: Record<string, unknown>; confirm?: boolean }[] = [
-    { label: "Mark must-sell", patch: { is_must_sell: true } },
-    { label: "Remove must-sell", patch: { is_must_sell: false } },
+    { label: "Mark as our pick", patch: { is_must_sell: true } },
+    { label: "Remove from our picks", patch: { is_must_sell: false } },
     { label: "Activate", patch: { status: "active", is_active: true } },
     { label: "Deactivate", patch: { status: "inactive", is_active: false } },
     { label: "Clearance", patch: { status: "clearance" } },
@@ -345,7 +345,7 @@ export default function ProductsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Products"
-        description="Manage the profitable-products catalog: must-sell flags, priority, visibility, and engine overrides."
+        description="Manage the profitable-products catalog: our picks, priority, visibility, and engine overrides."
         icon={Package}
         actions={
           <>
@@ -429,7 +429,7 @@ export default function ProductsPage() {
               onClick={() => setFilter({ mustSell: filters.mustSell ? undefined : true })}
             >
               <Flame className="mr-1.5 h-4 w-4" />
-              Must-sell only
+              Our picks only
             </Button>
           </div>
 
@@ -512,7 +512,7 @@ export default function ProductsPage() {
           bulkConfirm?.label === "Delete"
             ? "Products and their scores, metrics, and recommendations are permanently removed."
             : bulkConfirm?.label === "Reset ranking"
-              ? "Scores are wiped, priority reset to 0, and auto must-sell flags cleared for the selection."
+              ? "Scores are wiped, priority reset to 0, and automatic picks cleared for the selection."
               : "Products are archived and excluded from scoring until restored."
         }
         destructive={bulkConfirm?.label === "Delete"}

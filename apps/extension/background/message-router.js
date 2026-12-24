@@ -14,7 +14,9 @@ const LOGOUT_STORAGE_KEYS = [
   "authTimestamp",
   "dashboardOrigin",
   "fulfillmentTask",
-  "copyButtonData"
+  "copyButtonData",
+  "mustSellChecker",
+  "mustSellCaptcha"
 ];
 
 // Write / state-changing (or credit-spending) actions. The auth gate re-verifies
@@ -217,6 +219,19 @@ function isTrustedAuthSender(sender) {
   return false;
 }
 
+// The Must Sell checker is switched on and off in the admin site, and nowhere else.
+function isAdminSite(sender) {
+  if (sender?.id !== chrome.runtime.id) return false;
+  try {
+    const { origin, hostname: host, port } = new URL(sender.url);
+    if (origin === 'https://admin.sellersuit.com') return true;
+    if (port !== '3002') return false;
+    // Dev only — the store build takes this line out.
+    if (host === 'localhost' || host === '127.0.0.1') return true;
+  } catch (_e) { /* no / invalid sender url */ }
+  return false;
+}
+
 // The order sync button runs only on Seller Hub, in the page itself, never in a frame.
 function isOrderSyncControl(sender) {
   return sender?.id === chrome.runtime.id
@@ -259,6 +274,7 @@ function routeMessage(request, sender, sendResponse) {
 
   if (request.action === 'LOGOUT_EXTENSION_SESSION') {
     (async () => {
+      await SSMustSellChecker.signOut();
       await AuthHelper.clearNewAuthSession();
       chrome.storage.local.remove(LOGOUT_STORAGE_KEYS, () => {
         sendResponse({ success: true });
@@ -615,7 +631,8 @@ function routeMessage(request, sender, sendResponse) {
   if (request.action === 'LOGOUT') {
     (async () => {
       try {
-        await SSBulkRunner.signOut();
+        await SSBulkRunner.signOut(); // first: it stops at once, the next two may wait for the server
+        await SSMustSellChecker.signOut(); // needs the sign-in to say it stopped
         await SSOrderSync.signOut();
         await chrome.storage.local.remove(LOGOUT_STORAGE_KEYS);
         // Also clear the new-auth device-session tokens so a web-app logout
@@ -655,6 +672,18 @@ function routeMessage(request, sender, sendResponse) {
   }[request.action];
   if (bulk) {
     SSBulkRunner[bulk](request).then(sendResponse, () => sendResponse({ ok: false, success: false }));
+    return true;
+  }
+
+  // ── Must Sell checker, before the unlock gate: that one would open the dashboard.
+  //    The server lets only an admin switch it on ──
+  if (request.action === 'MUST_SELL_CHECKER') {
+    if (!isAdminSite(sender)) {
+      sendResponse({ success: false, error: 'Only the admin site can do this.' });
+      return false;
+    }
+    const act = request.on === true ? 'turnOn' : request.on === false ? 'turnOff' : 'status';
+    SSMustSellChecker[act]().then(sendResponse, () => sendResponse({ success: false, error: 'The checker could not answer. Please try again.' }));
     return true;
   }
 

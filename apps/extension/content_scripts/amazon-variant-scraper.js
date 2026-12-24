@@ -392,6 +392,12 @@
     ].some(pattern => pattern.test(txt));
   }
 
+  /** True only when the page itself says the item cannot be bought now. */
+  function saysSoldOut() {
+    const el = document.querySelector('#availability');
+    return /(?:currently|temporarily) unavailable|out of stock|sold out|nicht verfügbar/i.test(el ? (el.querySelector('span') || el).innerText : '');
+  }
+
   // ─── Text decode ───────────────────────────────────────────────────────────────
 
   function decodeText(str) {
@@ -536,6 +542,7 @@
       try {
         let priced = variantPrice({ matched: false, hit: null });
         let quantity = 0;
+        let soldOut = false;
 
         try {
           const alreadySelected =
@@ -558,6 +565,7 @@
             if (!alreadySelected) await waitForBuyboxSettle(prevSig);
             priced = variantPrice({ matched: true, bb: getBuyboxFromDom(asin) });
             quantity = isAvailable ? (getQuantityFromDom() || 1) : 0;
+            soldOut = saysSoldOut();
           } else {
             // Page never switched to this ASIN — the visible buybox belongs to
             // a DIFFERENT variant. Trust only an explicit per-ASIN twister-plus
@@ -605,7 +613,11 @@
         }
 
         if (!img) console.warn('[SS Scraper] No img for ASIN', asin, 'colorKey:', colorKey, 'available keys:', Object.keys(colorImages).slice(0, 5));
-        results.push({ attrs, price, priceVerified, currency, quantity, img, imgProp, supplierVariantId: asin });
+        results.push({
+          attrs, price, priceVerified, currency, quantity, img, imgProp, supplierVariantId: asin,
+          // A quantity of 0 is not what the page says, unless it said so.
+          ...(quantity ? {} : { stockState: soldOut ? 'out_of_stock' : null }),
+        });
       } catch (asinErr) {
         console.warn('[SS Scraper] Skipped ASIN', asin, ':', asinErr.message);
       }

@@ -121,6 +121,15 @@ describe('SsWalmartVariantScraper — pure parsing', () => {
     assert.equal(v1.imgProp, 'Color');
   });
 
+  test('the currency and condition are only what the page names', () => {
+    const { priceInfo, ...rest } = WALMART_PRODUCT_JSON;
+    assert.equal(I.parseProduct(WALMART_PRODUCT_JSON).currency, 'USD');
+    assert.equal(I.parseProduct({ ...rest, priceInfo: { currentPrice: { price: 5 } } }).currency, null);
+    assert.equal(I.parseVariants({ ...rest, variantsMap: { a: { variants: ['shoe_size-7'], priceInfo: { currentPrice: { price: 5 } } } } })[0].currency, null);
+    assert.equal(I.parseProduct({ ...rest, priceInfo, conditionType: 'Restored' }).conditionType, 'Restored');
+    assert.equal('stockCount' in I.parseProduct(WALMART_PRODUCT_JSON), false, 'Walmart gives no number');
+  });
+
   test('variant without own price is unpriced and flagged, never given the parent price', () => {
     const v3 = I.parseVariants(WALMART_PRODUCT_JSON).find(
       (v) => v.supplierVariantId === '333333333'
@@ -140,6 +149,20 @@ describe('SsWalmartVariantScraper — pure parsing', () => {
     const variants = I.parseVariants(WALMART_PRODUCT_JSON);
     assert.equal(variants.find((v) => v.supplierVariantId === '333333333').quantity, 0);
     assert.equal(variants.find((v) => v.supplierVariantId === '222222222').quantity, 1);
+  });
+
+  test('stock is only what the page says; the quantity for a listing stays', () => {
+    const win = loadStack();
+    loadInto(win, 'background/bulk-core.js');
+    const read = (json) => win.SSBulkCore.readingOf(win.SSWalmartAdapter.normalize(I.buildProduct(json, '')));
+    const single = (availabilityStatus) => ({ ...WALMART_PRODUCT_JSON, variantsMap: {}, availabilityStatus });
+    for (const [said, expected] of [['IN_STOCK', 'in_stock'], ['OUT_OF_STOCK', 'out_of_stock'], ['RETIRED', null], [undefined, null]]) {
+      assert.equal(read(single(said)).stockState, expected, said);
+      const variantsMap = Object.fromEntries(Object.entries(WALMART_PRODUCT_JSON.variantsMap).map(([k, v]) => [k, { ...v, availabilityStatus: said }]));
+      assert.equal(read({ ...WALMART_PRODUCT_JSON, variantsMap }).stockState, expected, `variations ${said}`);
+      assert.equal(I.parseProduct(single(said)).quantity, said === 'OUT_OF_STOCK' ? 0 : 1);
+    }
+    assert.equal(read(WALMART_PRODUCT_JSON).stockState, 'in_stock');
   });
 
   test('variant image falls back to criteria color image', () => {
