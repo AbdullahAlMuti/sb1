@@ -363,7 +363,7 @@ export function ProductFormDialog({
             {numberField("position", "Position (user page, lowest first)")}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <SwitchRow id="is_must_sell" label="Must-sell" checked={form.is_must_sell} onChange={(v) => set("is_must_sell", v)} />
+                <SwitchRow id="is_must_sell" label="Our pick" checked={form.is_must_sell} onChange={(v) => set("is_must_sell", v)} />
                 <SwitchRow id="clearance" label="Clearance" checked={form.status === "clearance"} onChange={(v) => set("status", v ? "clearance" : "active")} />
                 <SwitchRow id="pinned" label="Pinned (automation never changes it)" checked={form.pinned} onChange={(v) => set("pinned", v)} />
                 <SwitchRow id="exclude_from_auto" label="Exclude from auto-ranking" checked={form.exclude_from_auto} onChange={(v) => set("exclude_from_auto", v)} />

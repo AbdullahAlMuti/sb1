@@ -15,7 +15,7 @@
 //   9. AI titles                                     [generateAiTitle]
 //  10. Downloading images                            [downloadAllImages]
 //  11. Price calculator                              [openCalculator]
-//  12. Export, Google Sheets and SKUs                [getProductDataForExport]
+//  12. Export and SKUs                               [getProductDataForExport]
 //  13. Start-up                                      [initializeApp]
 //  14. Messages from the side panel and background   [SCRAPE_PRODUCT_DATA]
 //  15. Restart when the address changes              [startExtension]
@@ -4378,37 +4378,6 @@ function calculatePrice() {
 
     if (!result) return;
 
-    // Get SKU and selected title for logging
-    const sku = document.getElementById('sku-input')?.value || '';
-    let selectedTitle = '';
-    const aiTitleDisplay = document.getElementById('ai-generated-title');
-    const isDefaultText = (t) => t.includes('Click "Generate"');
-    if (aiTitleDisplay && !isDefaultText(aiTitleDisplay.innerText)) {
-        selectedTitle = aiTitleDisplay.innerText.trim();
-    } else {
-        const selectedTitleRow = document.querySelector('#snipe-title-list .title-row.selected');
-        selectedTitle = selectedTitleRow ? selectedTitleRow.dataset.title : '';
-    }
-    const amazonLink = window.location.href;
-
-    // Log to Google Sheets after price calculation
-    if (sku && selectedTitle) {
-        try {
-            chrome.runtime.sendMessage({
-                action: "logSheet",
-                payload: {
-                    title: selectedTitle,
-                    sku: sku,
-                    ebay_price: result.finalPrice.toFixed(2),
-                    amazon_price: amazonPrice.toFixed(2),
-                    amazon_url: amazonLink
-                }
-            });
-        } catch (e) {
-            console.error("Sheet logging failed:", e);
-        }
-    }
-
     // Display result in popup
     const resultDiv = document.getElementById('calculator-result');
     const priceDiv = document.getElementById('final-price');
@@ -4783,60 +4752,6 @@ function formatDataForCopy(data) {
     return `${data.timestamp}\t${data.title}\t${data.sku}\t${data.sellPrice}\t${data.amazonPrice}\t${data.amazonLink}`;
 }
 
-// Helper function to send data to Google Sheets
-async function sendToGoogleSheets(data) {
-    try {
-        // PRIVACY: opt-in export only. No default endpoint — if the user has not
-        // configured their own Google Apps Script URL, nothing is sent.
-        const result = await chrome.storage.local.get('googleAppsScriptUrl');
-        const GOOGLE_SCRIPT_URL = result.googleAppsScriptUrl;
-        if (!GOOGLE_SCRIPT_URL) {
-            console.log('ℹ️ Sheet export skipped: user must configure an export endpoint in Settings');
-            return false;
-        }
-
-        const response = await fetch(GOOGLE_SCRIPT_URL, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(data)
-        });
-
-        console.log('✅ Data sent to Google Sheets:', data);
-        return true;
-    } catch (error) {
-        console.error('❌ Error sending to Google Sheets:', error);
-        return false;
-    }
-}
-
-// Function to log pricing data to Google Sheets
-async function logToGoogleSheet(data) {
-    try {
-        // PRIVACY: opt-in export only. No default endpoint — if the user has not
-        // configured their own Google Apps Script URL, nothing is sent.
-        const result = await chrome.storage.local.get('googleAppsScriptUrl');
-        const GOOGLE_SHEET_WEBHOOK = result.googleAppsScriptUrl;
-        if (!GOOGLE_SHEET_WEBHOOK) {
-            console.log('ℹ️ Sheet export skipped: user must configure an export endpoint in Settings');
-            return;
-        }
-
-        fetch(GOOGLE_SHEET_WEBHOOK, {
-            method: "POST",
-            body: JSON.stringify(data),
-            headers: { "Content-Type": "application/json" }
-        })
-            .then(res => res.text())
-            .then(res => console.log("✅ Logged to Google Sheet:", res))
-            .catch(err => console.error("❌ Failed to log:", err));
-    } catch (error) {
-        console.error("❌ Failed to get webhook URL:", error);
-    }
-}
-
 // SKU Settings Functions
 async function loadSKUSettings() {
     try {
@@ -4933,39 +4848,6 @@ async function generateSKU() {
         // Save to storage
         await chrome.storage.local.set({ ebaySku: generatedSku });
         console.log('🔒 SKU saved to storage:', generatedSku);
-
-        // Log to Google Sheets after SKU generation
-        let selectedTitle = '';
-        const aiTitleDisplay = document.getElementById('ai-generated-title');
-        const isDefaultText = (t) => t.includes('Click "Generate"');
-        if (aiTitleDisplay && !isDefaultText(aiTitleDisplay.innerText)) {
-            selectedTitle = aiTitleDisplay.innerText.trim();
-        } else {
-            const selectedTitleRow = document.querySelector('#snipe-title-list .title-row.selected');
-            selectedTitle = selectedTitleRow ? selectedTitleRow.dataset.title : '';
-        }
-        const priceInput = document.getElementById('sell-it-for-input');
-        const ebayPrice = priceInput ? priceInput.value : '';
-        const amazonPriceInput = document.getElementById('supplier-price');
-        const amazonPrice = amazonPriceInput ? amazonPriceInput.value : '';
-
-        if (selectedTitle && ebayPrice && amazonPrice) {
-            try {
-                chrome.runtime.sendMessage({
-                    action: "SAVE_TO_SHEET",
-                    payload: {
-                        title: selectedTitle,
-                        sku: generatedSku,
-                        ebayPrice: ebayPrice,
-                        amazonPrice: amazonPrice,
-                        amazonUrl: window.location.href
-                    }
-                });
-            } catch (e) {
-                console.error("Sheet logging failed:", e);
-            }
-        }
-
     } catch (error) {
         console.error('❌ Error generating SKU:', error);
     }

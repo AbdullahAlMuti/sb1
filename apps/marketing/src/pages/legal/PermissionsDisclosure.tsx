@@ -4,6 +4,7 @@ const PermissionsDisclosure = () => {
   return (
     <LegalPageLayout
       title="Chrome Extension Permissions"
+      effectiveDate="December 23, 2026"
       description="This page explains the permissions requested by the SellerSuit Chrome extension and why they are needed."
     >
       <section>
@@ -22,15 +23,15 @@ const PermissionsDisclosure = () => {
           </div>
           <div>
             <h3 className="text-xl font-medium text-foreground">scripting</h3>
-            <p>Required. Lets SellerSuit run extension scripts on supported pages so the user can capture product data, open panels, paste listing content, and automate eBay listing steps. This is limited by host permissions and content-script matches.</p>
+            <p>Required for order sync. When you press sync, or a schedule you saved is due, SellerSuit runs a function from its own package on the eBay Seller Hub page to download your own orders report. No code is loaded from the internet.</p>
           </div>
           <div>
             <h3 className="text-xl font-medium text-foreground">tabs</h3>
-            <p>Required. Lets SellerSuit identify the active tab and coordinate side-panel, background, and content-script workflows. It may read tab URL/title for supported workflows but is not used to sell browsing history or create advertising profiles. A future review may determine whether activeTab can replace some uses.</p>
+            <p>Required. Lets SellerSuit identify the active tab and coordinate side-panel, background, and content-script workflows. When you start Bulk Lister, it opens the product links you added, one by one, in a separate Chrome window. It may read tab URL/title for supported workflows but is not used to sell browsing history or create advertising profiles. A future review may determine whether activeTab can replace some uses.</p>
           </div>
           <div>
             <h3 className="text-xl font-medium text-foreground">alarms</h3>
-            <p>Required. Lets SellerSuit schedule extension-side background tasks such as periodic checks, sync retries, or queued workflow maintenance.</p>
+            <p>Required. Lets SellerSuit schedule extension-side background tasks such as the order sync schedule you saved, periodic checks, sync retries, and continuing a Bulk Lister run you started.</p>
           </div>
           <div>
             <h3 className="text-xl font-medium text-foreground">sidePanel</h3>
@@ -59,16 +60,16 @@ const PermissionsDisclosure = () => {
             <p>Required for supplier product extraction and image processing on supported Walmart product pages. SellerSuit reads product information needed to build eBay listing assets.</p>
           </div>
           <div>
+            <h3 className="text-xl font-medium text-foreground">AliExpress domains and AliExpress image domains</h3>
+            <p>Required for supplier product extraction and image processing on supported AliExpress product pages. SellerSuit reads product information needed to build eBay listing assets.</p>
+          </div>
+          <div>
             <h3 className="text-xl font-medium text-foreground">sellersuit.com and SellerSuit subdomains</h3>
             <p>Required to connect the extension with the SellerSuit dashboard, transfer authenticated extension state, and allow dashboard-to-extension workflows.</p>
           </div>
           <div>
             <h3 className="text-xl font-medium text-foreground">Supabase project domain</h3>
             <p>Required for the extension to call SellerSuit backend Edge Functions for authentication, configuration, listing, sync, and account features. The extension uses the public Supabase anon/publishable key and authenticated user tokens where required.</p>
-          </div>
-          <div>
-            <h3 className="text-xl font-medium text-foreground">script.google.com</h3>
-            <p>Required only for Google Apps Script based sync/export features when configured by the user. If you do not use those features, SellerSuit does not need to send your data to Google Apps Script.</p>
           </div>
         </div>
       </section>

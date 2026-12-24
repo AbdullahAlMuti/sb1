@@ -364,6 +364,35 @@ describe('signing out', () => {
   });
 });
 
+describe('saving orders the seller opens', () => {
+  test('off until this account says yes, and off again after a no', async () => {
+    const t = setup();
+    await t.sync.refresh();
+    assert.equal(await t.sync.orderPagesAllowed(), false);
+    await t.sync.saveOrderPages(true);
+    assert.equal(await t.sync.orderPagesAllowed(), true);
+    assert.equal(t.local.orderPages.userId, 'user-a');
+    near(t.local.orderPages.at, Date.now());
+    await t.sync.saveOrderPages(false);
+    assert.equal(await t.sync.orderPagesAllowed(), false);
+  });
+  test('one account never answers for another', async () => {
+    const t = setup();
+    await t.sync.refresh();
+    await t.sync.saveOrderPages(true);
+    await t.sync.signOut();
+    assert.equal(await t.sync.orderPagesAllowed(), false);
+    t.userId = 'user-b';
+    await t.sync.refresh();
+    assert.equal(await t.sync.orderPagesAllowed(), false);
+  });
+  test('needs a SellerSuit sign-in', async () => {
+    const t = setup();
+    await assert.rejects(t.sync.saveOrderPages(true));
+    assert.equal(t.local.orderPages, undefined);
+  });
+});
+
 describe('schedule changes', () => {
   test('saved from eBay: stored on the server and planned at once', async () => {
     const t = setup({ settings: { schedule_mode: null, last_success_at: ago(HOUR) } });

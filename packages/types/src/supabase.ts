@@ -550,14 +550,21 @@ export type Database = {
       }
       bulk_job_items: {
         Row: {
+          attempts: number
+          claim_id: string | null
           created_at: string
           draft_overrides: Json
+          ebay_draft_id: string | null
           ebay_price: number | null
           error: string | null
+          error_code: string | null
+          finished_at: string | null
           id: string
           image_url: string | null
           listing_id: string | null
+          must_sell_product_id: string | null
           position: number
+          price_confirmed: boolean
           sku: string | null
           source: string
           status: string
@@ -571,14 +578,21 @@ export type Database = {
           variation_count: number | null
         }
         Insert: {
+          attempts?: number
+          claim_id?: string | null
           created_at?: string
           draft_overrides?: Json
+          ebay_draft_id?: string | null
           ebay_price?: number | null
           error?: string | null
+          error_code?: string | null
+          finished_at?: string | null
           id?: string
           image_url?: string | null
           listing_id?: string | null
+          must_sell_product_id?: string | null
           position?: number
+          price_confirmed?: boolean
           sku?: string | null
           source?: string
           status?: string
@@ -592,14 +606,21 @@ export type Database = {
           variation_count?: number | null
         }
         Update: {
+          attempts?: number
+          claim_id?: string | null
           created_at?: string
           draft_overrides?: Json
+          ebay_draft_id?: string | null
           ebay_price?: number | null
           error?: string | null
+          error_code?: string | null
+          finished_at?: string | null
           id?: string
           image_url?: string | null
           listing_id?: string | null
+          must_sell_product_id?: string | null
           position?: number
+          price_confirmed?: boolean
           sku?: string | null
           source?: string
           status?: string
@@ -621,6 +642,60 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      bulk_queues: {
+        Row: {
+          errors_in_a_row: number
+          interval_seconds: number
+          lease_until: string | null
+          next_item_at: string | null
+          pause_code: string | null
+          pause_message: string | null
+          rules_accepted_at: string | null
+          scope: string
+          seen_at: string | null
+          started_at: string | null
+          state: string
+          updated_at: string
+          use_ai_title: boolean
+          user_id: string
+          worker_id: string | null
+        }
+        Insert: {
+          errors_in_a_row?: number
+          interval_seconds?: number
+          lease_until?: string | null
+          next_item_at?: string | null
+          pause_code?: string | null
+          pause_message?: string | null
+          rules_accepted_at?: string | null
+          scope?: string
+          seen_at?: string | null
+          started_at?: string | null
+          state?: string
+          updated_at?: string
+          use_ai_title?: boolean
+          user_id: string
+          worker_id?: string | null
+        }
+        Update: {
+          errors_in_a_row?: number
+          interval_seconds?: number
+          lease_until?: string | null
+          next_item_at?: string | null
+          pause_code?: string | null
+          pause_message?: string | null
+          rules_accepted_at?: string | null
+          scope?: string
+          seen_at?: string | null
+          started_at?: string | null
+          state?: string
+          updated_at?: string
+          use_ai_title?: boolean
+          user_id?: string
+          worker_id?: string | null
+        }
+        Relationships: []
       }
       calculator_settings: {
         Row: {
@@ -3987,6 +4062,30 @@ export type Database = {
         }
         Returns: Json
       }
+      bulk_add: { Args: { p_items: Json; p_source?: string }; Returns: Json }
+      bulk_edit: {
+        Args: {
+          p_id: string
+          p_price: number | null
+          p_price_confirmed?: boolean
+          p_retry?: boolean
+          p_sku: string | null
+          p_title: string | null
+        }
+        Returns: boolean
+      }
+      bulk_pause: { Args: never; Returns: undefined }
+      bulk_remove: { Args: { p_ids: string[] }; Returns: number }
+      bulk_resolve: { Args: { p_id: string; p_on_ebay: boolean }; Returns: boolean }
+      bulk_retry: { Args: { p_ids: string[] }; Returns: number }
+      bulk_start: {
+        Args: {
+          p_accept_rules?: boolean
+          p_interval_seconds?: number
+          p_use_ai_title?: boolean
+        }
+        Returns: Database["public"]["Tables"]["bulk_queues"]["Row"]
+      }
       check_user_exists: { Args: { lookup_email: string }; Returns: boolean }
       create_listing_with_variations: {
         Args: { p_listing: Json; p_user_id: string; p_variations: Json }
@@ -4126,6 +4225,15 @@ export type Database = {
         }
         Returns: undefined
       }
+      must_sell_add: { Args: { p_urls: string[] }; Returns: Json }
+      must_sell_admin: { Args: never; Returns: Json }
+      must_sell_continue: { Args: never; Returns: undefined }
+      must_sell_edit: { Args: { p_action: string; p_id: string }; Returns: undefined }
+      must_sell_list: {
+        Args: { p_accept_rules?: boolean; p_ids: string[] }
+        Returns: Json
+      }
+      must_sell_set_hours: { Args: { p_hours: number }; Returns: undefined }
       remove_user_feature_override: {
         Args: { p_feature_key: string; p_reason: string; p_user_id: string }
         Returns: undefined

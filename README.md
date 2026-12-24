@@ -12,7 +12,7 @@ SellerSuit is a production-grade monorepo containing an eBay dropshipping toolki
 > Shopify code and tables exist in the codebase but are **completely disabled and hidden**.
 > - Do not write or modify Shopify integrations/workflows unless requested.
 > - Do **never** delete Shopify code, drop Shopify tables, or remove Shopify database migrations.
-> - For full scope details, please consult [AI_AGENT_SCOPE_EBAY_ONLY.md](file:///d:/eBay%20Software/2026sellersuit/sb1/AI_AGENT_SCOPE_EBAY_ONLY.md).
+> - For full scope details, please consult [AI_AGENT_SCOPE_EBAY_ONLY.md](AI_AGENT_SCOPE_EBAY_ONLY.md).
 
 ---
 
@@ -37,7 +37,7 @@ SellerSuit is structured as a monorepo containing applications, shared packages,
 │   └── utils/        # Common utilities (formatting, parsing, error recovery)
 │
 └── supabase/         # Backend Database & Functions
-    ├── functions/    # ~50 Deno Edge Functions (Stripe, eBay API calls, data sync, queues)
+    ├── functions/    # ~50 Deno Edge Functions (Stripe, AI writing, data sync, queues)
     └── migrations/   # Sequential PostgreSQL database migrations
 ```
 
@@ -54,6 +54,8 @@ The client SPA built with React, Vite, and Tailwind CSS.
 ### 2. Chrome Extension (`apps/extension`)
 A Manifest V3 extension built in vanilla JavaScript and bundled with Vite.
 - **Purpose:** Runs on supplier sites (Amazon, Walmart, AliExpress). It scrapes product info (titles, descriptions, pricing, variations, images) and communicates directly with the Supabase backend to push normalized products into the SellerSuit listing lifecycle.
+- **No eBay API:** Listings are saved as eBay drafts in the seller's own signed-in browser. SellerSuit never holds an eBay password.
+- **Developer guide:** [`apps/extension/README.md`](apps/extension/README.md)
 - **Watch/Dev output:** Build logs generate outputs under `dist/extension-dev/` for local loading.
 
 ### 3. Admin Panel (`apps/admin`)
@@ -64,7 +66,7 @@ A separate administrative dashboard for managing the SaaS platform.
 ### 4. Supabase Backend (`supabase/`)
 The persistence, auth, and serverless compute layer.
 - **Database:** PostgreSQL with Row Level Security (RLS) rules enabled on user-facing tables.
-- **Edge Functions:** Handle server-side logic such as calling the eBay APIs, processing Stripe webhook payments, managing queue items, and background pricing updates.
+- **Edge Functions:** Handle server-side logic such as saving listings and orders sent by the extension, processing Stripe webhook payments, managing queue items, and background pricing updates.
 
 ---
 
@@ -104,7 +106,7 @@ npm run dev:marketing  # Start only the Marketing site (port 3000)
 
 When working on this repository, please adhere to these core workflows:
 
-1. **Read Scope Documents First**: Consult [AI_AGENT_SCOPE_EBAY_ONLY.md](file:///d:/eBay%20Software/2026sellersuit/sb1/AI_AGENT_SCOPE_EBAY_ONLY.md) and [AGENTS.md](file:///d:/eBay%20Software/2026sellersuit/sb1/AGENTS.md) before implementing features.
+1. **Read Scope Documents First**: Consult [AI_AGENT_SCOPE_EBAY_ONLY.md](AI_AGENT_SCOPE_EBAY_ONLY.md) and [AGENTS.md](AGENTS.md) before implementing features.
 2. **Shopify Gating**: Shopify is disabled. Do not expose Shopify in the UI, do not recommend Shopify plans, but **do not delete** existing Shopify files or drop Shopify tables.
 3. **Local-first Validation**: Always verify code changes locally before staging.
 4. **Pre-release Quality Gates**: Run checks before preparing production builds:

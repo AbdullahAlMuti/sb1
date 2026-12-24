@@ -1,7 +1,7 @@
 // listing_card_injector.js — SB1 Grabley-style compact product info card
 // Runs on both listing/search pages AND individual product detail pages.
 // Upload  → chrome.runtime.sendMessage({ action:'import_ebay', product })
-// Bulk +  → chrome.storage.local 'sb1BulkQueue' array
+// Bulk +  → chrome.storage.local 'bulkInbox', read by the dashboard's Bulk Lister
 
 (function () {
   'use strict';
@@ -1150,24 +1150,22 @@
     }
   }
 
-  /** "+ Bulk": adds the product to the stored bulk queue once. */
+  /** "+ Bulk": adds the product to the inbox the dashboard's Bulk Lister reads. */
   async function handleAddToBulk(wrapperEl, data) {
     setStatus(wrapperEl, 'loading', 'Adding…');
-    const key = data.supplier + ':' + (data.productId || data.url);
     try {
-      const stored = await new Promise(resolve => chrome.storage.local.get(['sb1BulkQueue'], resolve));
-      const queue  = Array.isArray(stored.sb1BulkQueue) ? stored.sb1BulkQueue : [];
-      if (queue.some(item => item._key === key)) {
-        setStatus(wrapperEl, 'success', 'Already queued');
+      const { bulkInbox } = await new Promise(resolve => chrome.storage.local.get(['bulkInbox'], resolve));
+      const inbox = Array.isArray(bulkInbox) ? bulkInbox : [];
+      if (inbox.some(item => item.url === data.url)) {
+        setStatus(wrapperEl, 'success', 'Already in your Bulk Lister');
         setTimeout(() => setStatus(wrapperEl, '', ''), 2000); return;
       }
-      queue.push({
-        _key: key, id: key, url: data.url, title: data.title || '',
-        image: data.image || '', supplier: data.supplier,
-        sourceId: data.productId || '', upc: data.upc || '', addedAt: Date.now(),
+      inbox.push({
+        id: crypto.randomUUID(), url: data.url, title: data.title || null,
+        image: data.image || null, supplier: data.supplier, addedAt: Date.now(),
       });
-      await new Promise(resolve => chrome.storage.local.set({ sb1BulkQueue: queue }, resolve));
-      setStatus(wrapperEl, 'success', 'Added ✓ (' + queue.length + ' queued)');
+      await new Promise(resolve => chrome.storage.local.set({ bulkInbox: inbox }, resolve));
+      setStatus(wrapperEl, 'success', 'Added to Bulk Lister ✓ (' + inbox.length + ')');
     } catch (e) { setStatus(wrapperEl, 'error', 'Failed to add'); }
     setTimeout(() => setStatus(wrapperEl, '', ''), 2500);
   }

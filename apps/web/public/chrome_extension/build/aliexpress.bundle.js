@@ -12,7 +12,6 @@
 				WEB_APP_BASE: WEB_APP_DOMAIN,
 				WEB_APP_AUTH: `${WEB_APP_DOMAIN}/auth`,
 				WEB_APP_DASHBOARD: `${WEB_APP_DOMAIN}/dashboard`,
-				DEFAULT_GOOGLE_SHEET: "",
 				LOCAL_BACKEND: WEB_APP_DOMAIN,
 				AI_REMOVE_BG: `${WEB_APP_DOMAIN}/v1/ai/remove-bg`
 			});
@@ -2752,8 +2751,6 @@
 				FIRST_INSTALL: "firstInstall",
 				USER_ROLE: "userRole",
 				LICENSE_KEY: "licenseKey",
-				GOOGLE_SHEET_URL: "googleSheetUrl",
-				GOOGLE_APPS_SCRIPT_URL: "googleAppsScriptUrl",
 				LISTED_COUNT: "listedCount",
 				AUTO_WATERMARK_ENABLED: "autoWatermarkEnabled"
 			};
@@ -2865,36 +2862,6 @@
 					throw error;
 				}
 			}
-			/**
-			* Validate Google Apps Script URL format
-			* @param {string} url - URL to validate
-			* @returns {Object} Validation result with isValid and error message
-			*/
-			function validateGoogleScriptUrl(url) {
-				if (!url || typeof url !== "string") return {
-					isValid: false,
-					error: "URL is required"
-				};
-				try {
-					if (new URL(url).protocol !== "https:") return {
-						isValid: false,
-						error: "URL must use HTTPS"
-					};
-				} catch (e) {
-					return {
-						isValid: false,
-						error: "Invalid URL format"
-					};
-				}
-				if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec(\/|\?|$)/.test(url)) return {
-					isValid: false,
-					error: "URL must match pattern: https://script.google.com/macros/s/[SCRIPT_ID]/exec"
-				};
-				return {
-					isValid: true,
-					error: null
-				};
-			}
 			return {
 				KEYS,
 				getLocal,
@@ -2904,8 +2871,7 @@
 				setSync,
 				clearLocal,
 				exportSettings,
-				importSettings,
-				validateGoogleScriptUrl
+				importSettings
 			};
 		})();
 		if (typeof module !== "undefined" && module.exports) module.exports = StorageHelper;
@@ -7603,31 +7569,27 @@
 				setTimeout(() => setStatus(wrapperEl, "", ""), 3500);
 			}
 		}
-		/** "+ Bulk": adds the product to the stored bulk queue once. */
+		/** "+ Bulk": adds the product to the inbox the dashboard's Bulk Lister reads. */
 		async function handleAddToBulk(wrapperEl, data) {
 			setStatus(wrapperEl, "loading", "Adding…");
-			const key = data.supplier + ":" + (data.productId || data.url);
 			try {
-				const stored = await new Promise((resolve) => chrome.storage.local.get(["sb1BulkQueue"], resolve));
-				const queue = Array.isArray(stored.sb1BulkQueue) ? stored.sb1BulkQueue : [];
-				if (queue.some((item) => item._key === key)) {
-					setStatus(wrapperEl, "success", "Already queued");
+				const { bulkInbox } = await new Promise((resolve) => chrome.storage.local.get(["bulkInbox"], resolve));
+				const inbox = Array.isArray(bulkInbox) ? bulkInbox : [];
+				if (inbox.some((item) => item.url === data.url)) {
+					setStatus(wrapperEl, "success", "Already in your Bulk Lister");
 					setTimeout(() => setStatus(wrapperEl, "", ""), 2e3);
 					return;
 				}
-				queue.push({
-					_key: key,
-					id: key,
+				inbox.push({
+					id: crypto.randomUUID(),
 					url: data.url,
-					title: data.title || "",
-					image: data.image || "",
+					title: data.title || null,
+					image: data.image || null,
 					supplier: data.supplier,
-					sourceId: data.productId || "",
-					upc: data.upc || "",
 					addedAt: Date.now()
 				});
-				await new Promise((resolve) => chrome.storage.local.set({ sb1BulkQueue: queue }, resolve));
-				setStatus(wrapperEl, "success", "Added ✓ (" + queue.length + " queued)");
+				await new Promise((resolve) => chrome.storage.local.set({ bulkInbox: inbox }, resolve));
+				setStatus(wrapperEl, "success", "Added to Bulk Lister ✓ (" + inbox.length + ")");
 			} catch (e) {
 				setStatus(wrapperEl, "error", "Failed to add");
 			}

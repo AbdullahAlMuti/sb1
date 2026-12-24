@@ -251,7 +251,8 @@ describe('eBay upload stays supplier-neutral', () => {
   test('bulk runner reuses the single-item upload pipeline (no parallel uploader)', () => {
     const src = read('background/listing-runner.js');
     // Scrape goes through the supplier adapter seam, not the legacy flat scrape
-    assert.ok(src.includes("'SCRAPE_VARIANTS'"), 'runner must scrape via the adapter SCRAPE_VARIANTS seam');
+    assert.ok(src.includes('SSPageReader.read('), 'runner must read pages with the shared page reader');
+    assert.ok(read('background/page-reader.js').includes("'SCRAPE_VARIANTS'"), 'the page reader must scrape via the adapter SCRAPE_VARIANTS seam');
     assert.ok(!src.includes('SCRAPE_COMPLETE_PRODUCT'), 'runner must not use the legacy flat scrape');
     // Upload goes through the uploadSessionId → prelist tab flow that
     // SellerSuitUploader/ebay_prelist own — never a second eBay writer.

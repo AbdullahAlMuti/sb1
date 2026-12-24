@@ -15,7 +15,11 @@
  * @property {string} title
  * @property {string} [url]          Supplier product page URL
  * @property {string|number} [price] Raw supplier price
- * @property {string} [currency]
+ * @property {string|null} [currency]     Null when the page does not name it
+ * @property {number|null} [stockCount]   Only a number the page shows. `quantity` is a guess
+ * @property {'in_stock'|'out_of_stock'|null} [stockState]  Also on a variant. Null: the page did not say.
+ *                                        Absent: `inStock` and `quantity` tell it
+ * @property {string} [condition]         'New', 'Used' or 'Refurbished'; absent when the page names none
  * @property {string[]} [images]     Image URL strings (high-res)
  * @property {string} [mainImage]
  * @property {Array<Object>} [variants]
@@ -52,8 +56,8 @@
  *
  * | action                  | sent by            | response                                  |
  * |-------------------------|--------------------|-------------------------------------------|
- * | SCRAPE_SINGLE           | side panel scan    | { success, product: NormalizedProduct }   |
- * | SCRAPE_VARIANTS         | side panel scan    | { success, product: NormalizedProduct }   |
+ * | SCRAPE_SINGLE           | side panel scan    | { success, data: NormalizedProduct }      |
+ * | SCRAPE_VARIANTS         | side panel scan    | { success, data: NormalizedProduct }      |
  * | SCRAPE_COMPLETE_PRODUCT | panel.js / runner  | { success, data, fieldsCount, specsCount }|
  * | GENERATE_AI_TITLES      | panel.js           | { success }                               |
  * | EXTEND_PANEL            | side panel Extend  | { success } — inject panel.html inline,   |

@@ -44,6 +44,7 @@ export const keys = {
   appConfig: entity("app_config"),
   listingTemplates: entity("listing_templates"),
   descriptionRules: entity("description_config"),
+  mustSell: entity("must_sell_products"),
   overview: entity("admin_overview"),
 } as const;
 

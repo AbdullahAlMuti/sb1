@@ -101,3 +101,36 @@ describe('v1 source guard', () => {
     assert.equal(/price\s*=\s*999\b/.test(src), false);
   });
 });
+
+describe('v1: sold out is only what a variation’s own page says', () => {
+  const ASINS = ['B0VAR00000', 'B0VAR00001', 'B0VAR00002'];
+  /** Swatches are not clicked here, so only the first variation is on the screen. The others have their own offer in the page data. */
+  async function scan(availability, priced = ASINS) {
+    const win = makeWindow();
+    win.location = { host: 'www.amazon.com', hostname: 'www.amazon.com', pathname: `/dp/${ASINS[0]}`, href: `https://www.amazon.com/dp/${ASINS[0]}` };
+    const twister = {
+      dimensionToAsinMap: Object.fromEntries(ASINS.map((asin, i) => [i, asin])), parentAsin: 'B0PARENT000', dimensions: ['color_name'],
+      dimensionValuesDisplayData: Object.fromEntries(ASINS.map((asin, i) => [asin, [`Color ${i}`]])), variationDisplayLabels: { color_name: 'Color' },
+    };
+    const offers = { desktop_buybox_group_1: priced.map((asin) => ({ asin, priceAmount: 20, currencySymbol: '$' })) };
+    win.document = {
+      body: { innerText: '' },
+      querySelector: (sel) => ({
+        'input#ASIN, input#asin': { value: ASINS[0] }, 'input#asin': { value: ASINS[0] }, '#productTitle': { textContent: 'Chair' },
+        '#availability': { querySelector: () => null, innerText: availability }, '.twister-plus-buying-options-price-data': { textContent: JSON.stringify(offers) },
+      })[sel] || null,
+      querySelectorAll: (sel) => (sel === 'script' ? [{ textContent: `var dataToReturn = ${JSON.stringify(twister)}; twister-js-init-dpx-data` }] : []),
+    };
+    loadInto(win, 'content_scripts/amazon-variant-scraper.js');
+    loadInto(win, 'background/bulk-core.js');
+    const product = await win.SsAmazonVariantScraper.scrapeProductWithVariants({ minQty: 0, allowLowQty: true });
+    assert.equal(product.variants.length, 3);
+    try {
+      win.SSBulkCore.checkProduct({ ...product, images: ['https://x/1.jpg'] }, { supplier: 'amazon', supplierItemId: ASINS[0] });
+      return 'ok';
+    } catch (err) { return err.bulk.code; }
+  }
+
+  test('the one on the screen is sold out, the others have an offer', async () => assert.equal(await scan('Currently unavailable.'), 'ok'));
+  test('words we do not know', async () => assert.equal(await scan('Ships in 3 to 5 weeks.'), 'ok'));
+});

@@ -382,19 +382,23 @@
     return 'USD';
   }
 
-  /** Currency code for a symbol; a bare "$" or an unknown symbol uses the storefront's currency. */
+  /**
+   * Currency code for a symbol; a bare "$" uses the storefront's currency. Amazon names
+   * other currencies by code ("BDT 2,300.00"): a code or an unknown symbol is returned as it is.
+   */
   function _resolveCurrency(sym) {
     let host = '';
     try { host = location.hostname || location.host || ''; } catch (_) {}
     const hostCurrency = _currencyForHost(host);
     if (!sym || sym === '$') return hostCurrency;
-    return { '£': 'GBP', '€': 'EUR', '¥': 'JPY', 'A$': 'AUD', 'C$': 'CAD', '₹': 'INR', 'R$': 'BRL' }[sym] || hostCurrency;
+    return { 'US$': 'USD', '£': 'GBP', '€': 'EUR', '¥': 'JPY', 'A$': 'AUD', 'C$': 'CAD', '₹': 'INR', 'R$': 'BRL' }[sym] || sym;
   }
 
   /**
    * Supplier-side shipping charge from the delivery message.
    * "FREE delivery ..." -> 0, "$6.99 delivery ..." -> 6.99, unknown -> null
    * (null means "not stated" — callers must not treat it as free).
+   * "FREE delivery on orders over $35" -> null: one item alone may cost extra.
    */
   function _parseShippingCost(text) {
     const message = String(text || '').replace(/\s+/g, ' ');
@@ -404,8 +408,23 @@
       const cost = parseFloat(paid[1].replace(',', '.'));
       return cost >= 0 ? cost : null;
     }
-    if (/\bfree\b[^.]{0,40}\b(delivery|shipping)\b/i.test(message)) return 0;
-    return null;
+    const isFree = message.split(/\.\s+|\s(?=Or\s)/).some((offer) =>
+      /\bfree\b[^.]{0,40}\b(delivery|shipping)\b/i.test(offer) &&
+      !/\b(?:on|with|for) (?:[\w-]+ ){0,4}(?:orders?|purchases?)\b|\borders? (?:of|over)\b|\bover \$|\bprime\b|\bmembers?\b/i.test(offer));
+    return isFree ? 0 : null;
+  }
+
+  /** The number in "Only 3 left in stock"; null when Amazon names none. */
+  function _stockLeft(text) {
+    const match = String(text || '').trim().match(/^only (\d+) left in stock/i);
+    return match ? parseInt(match[1], 10) : null;
+  }
+
+  function _getStockLeft() {
+    try {
+      const el = document.querySelector('#availability');
+      return el ? _stockLeft((el.querySelector('span') || el).innerText) : null;
+    } catch (_) { return null; }
   }
 
   /** True when the page says the item can be bought, or says nothing about stock. */
@@ -423,6 +442,14 @@
         /^il ne reste plus que \d+/, /^disponibilit/,
       ].some(pattern => pattern.test(txt));
     } catch (_) { return true; }
+  }
+
+  /** True only when the page itself says the item cannot be bought now. */
+  function _saysSoldOut(root) {
+    try {
+      const el = root.querySelector('#availability');
+      return /(?:currently|temporarily) unavailable|out of stock|sold out|nicht verfügbar/i.test(el ? (el.querySelector('span') || el).innerText : '');
+    } catch (_) { return false; }
   }
 
   function _decodeText(str) {
@@ -628,6 +655,7 @@
       ),
       shippingInfo: _getShippingInfoDom(),
       shippingCost: _parseShippingCost(_getShippingInfoDom()),
+      stockCount: _getStockLeft(), // for the variant on the screen
       rating: ratingReviews.rating,
       reviewCount: ratingReviews.reviewCount,
     };
@@ -721,7 +749,8 @@
     return {
       price: buybox ? buybox.priceAmount : null,
       currency: buybox ? _resolveCurrency(buybox.currencySymbol) : 'USD',
-      quantity: qty
+      quantity: qty,
+      soldOut: _saysSoldOut(document)
     };
   }
 
@@ -747,11 +776,11 @@
       document.body.appendChild(frame);
       const startedAt = Date.now();
       let asinMatched = false;
+      let doc;
       let firstPoll = true;
       while (Date.now() - startedAt < budgetMs) {
         if (!firstPoll) await _sleep(400);
         firstPoll = false;
-        let doc;
         try { doc = frame.contentDocument; } catch (_) { continue; }
         if (!doc || !doc.body) continue;
         const cur = doc.querySelector('input#ASIN, input#asin')?.value || '';
@@ -764,12 +793,13 @@
             price: buybox.priceAmount,
             currency: _resolveCurrency(buybox.currencySymbol || '$'),
             quantity: avail ? (_getQuantityFromDom(doc) || 1) : 0,
+            soldOut: _saysSoldOut(doc),
           };
         }
         // Right page, price not hydrated yet — keep polling within budget.
       }
       // Right page but no offer surfaced (e.g. "Currently unavailable").
-      if (asinMatched) return { price: null, currency: null, quantity: 0, unavailable: true };
+      if (asinMatched) return { price: null, currency: null, quantity: 0, unavailable: true, soldOut: _saysSoldOut(doc) };
     } catch (_) {
       /* fall through — caller keeps fallback pricing */
     } finally {
@@ -806,9 +836,10 @@
           price: buybox.priceAmount,
           currency: _resolveCurrency(buybox.currencySymbol || '$'),
           quantity: avail ? (_getQuantityFromDom(doc) || 1) : 0,
+          soldOut: _saysSoldOut(doc),
         };
       }
-      return { price: null, currency: null, quantity: 0, unavailable: true };
+      return { price: null, currency: null, quantity: 0, unavailable: true, soldOut: _saysSoldOut(doc) };
     } catch (_) {
       return null;
     } finally {
@@ -1086,6 +1117,7 @@
             variant.priceVerified = true;
             if (reading.currency) variant.currency = reading.currency;
             variant.quantity = reading.quantity;
+            variant._soldOut = reading.soldOut;
             variant._enriched = true;
           }
         }
@@ -1129,6 +1161,7 @@
               }
               if (reading.currency) variant.currency = reading.currency;
               variant.quantity = reading.quantity;
+              variant._soldOut = reading.soldOut;
             } catch (err) {
               console.warn(`[SS ScraperV2] failed to scrape variant ${variant.supplierVariantId}:`, err);
             }
@@ -1181,11 +1214,13 @@
               variant.priceVerified = true;
               if (reading.currency) variant.currency = reading.currency;
               variant.quantity = reading.quantity;
+              variant._soldOut = reading.soldOut;
               variant._enriched = true;
               variant._viaIframe = true; // counted with the page-verified group
             } else if (reading.unavailable) {
               variant.quantity = 0;
               variant._unavailable = true;
+              variant._soldOut = reading.soldOut;
             }
           }
         };
@@ -1209,11 +1244,13 @@
               variant.priceVerified = true;
               if (reading.currency) variant.currency = reading.currency;
               variant.quantity = reading.quantity;
+              variant._soldOut = reading.soldOut;
               variant._enriched = true;
               variant._viaIframe = true;
             } else if (reading && reading.unavailable) {
               variant.quantity = 0;
               variant._unavailable = true;
+              variant._soldOut = reading.soldOut;
             }
           }
         };
@@ -1233,10 +1270,13 @@
         else nUnverified++;
         if (!variant._enriched && variant._priceFromDom && !variant._unavailable) variant.quantity = 1;
         if (!variant.priceVerified) { variant.price = null; variant.quantity = 0; }
+        // A quantity of 0 is not what the page says, unless it said so.
+        if (!variant.quantity || variant._unavailable) variant.stockState = variant._soldOut ? 'out_of_stock' : null;
         delete variant._enriched;
         delete variant._priceFromDom;
         delete variant._viaIframe;
         delete variant._unavailable;
+        delete variant._soldOut;
       });
       console.log(`[SS ScraperV2] variant pricing: ${variants.length} total — ${nClick} click/live-verified, ${nIframe} iframe-verified, ${nSwatch} swatch-priced, ${nUnverified} UNVERIFIED (excluded from listing)`);
 
@@ -1279,6 +1319,7 @@
       price: selected && selected.price != null ? selected.price : 0,
       currency: selected ? (selected.currency.length === 3 ? selected.currency : _resolveCurrency(selected.currency)) : baseCurrency,
       quantity: selected ? selected.quantity : 0,
+      stockCount: base.stockCount,
       shippingCost: base.shippingCost,
       unverifiedVariantCount: variants.length - verified.length,
       variantScanBlocked,
@@ -1365,6 +1406,7 @@
       price,
       currency,
       quantity,
+      stockCount: base.stockCount,
       shippingCost: base.shippingCost,
       unverifiedVariantCount: buybox ? 0 : 1,
       marketplace: 'amazon',
@@ -1408,6 +1450,7 @@
     _currencyForHost,
     _resolveCurrency,
     _parseShippingCost,
+    _stockLeft,
     _imageForVariant,
     _baseFields,
     _detectCondition,

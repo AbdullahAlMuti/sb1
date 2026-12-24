@@ -29,9 +29,6 @@ const PRODUCT_COLUMNS =
 const CATALOG_COLUMNS =
   PRODUCT_COLUMNS + ",images,user_cost,ship_from,handling_days,delivery_min_days,delivery_max_days,return_days";
 
-const TABLE_COLUMNS =
-  "id, title, description, image_url, price, shipping_cost, profit, stock, sales_count, total_sold, sku, tags, discount, country, category, ebay_url, position, created_at, is_must_sell";
-
 /** PostgREST / Postgres codes for "that view does not exist". */
 const MISSING_VIEW = new Set(["PGRST205", "42P01"]);
 /** Remembered so only the first load pays for the extra request. */
@@ -41,26 +38,23 @@ let viewMissing = false;
  * Products users may see. Reads the catalog view; falls back to the table so
  * the page keeps working if it is deployed before the view's migration runs.
  */
-export async function fetchCatalog<T = CatalogItem>(options: { mustSell?: boolean } = {}): Promise<T[]> {
+export async function fetchCatalog(): Promise<CatalogItem[]> {
   const db = supabase as any;
-  const run = (query: any) => {
-    const scoped = options.mustSell ? query.eq("is_must_sell", true) : query;
-    return scoped.order("position", { ascending: true }).order("created_at", { ascending: false }).limit(500);
-  };
+  const run = (query: any) => query.order("position", { ascending: true }).order("created_at", { ascending: false }).limit(500);
 
   if (!viewMissing) {
-    const { data, error } = await run(db.from("profitable_products_catalog").select(options.mustSell ? "*" : CATALOG_COLUMNS));
-    if (!error) return (data ?? []) as T[];
+    const { data, error } = await run(db.from("profitable_products_catalog").select(CATALOG_COLUMNS));
+    if (!error) return (data ?? []) as CatalogItem[];
     if (!MISSING_VIEW.has(error.code)) throw error;
     viewMissing = true;
   }
   const { data, error } = await run(
-    db.from("profitable_products").select(options.mustSell ? TABLE_COLUMNS : PRODUCT_COLUMNS).eq("is_active", true).in("status", ["active", "clearance"]),
+    db.from("profitable_products").select(PRODUCT_COLUMNS).eq("is_active", true).in("status", ["active", "clearance"]),
   );
   if (error) throw error;
   const rows: { id: string; image_url: string | null }[] = data ?? [];
   const photos = rows.length ? await fetchPhotos() : new Map<string, string[]>();
-  return rows.map((row) => ({ ...row, images: photos.get(row.id) ?? [] })) as T[];
+  return rows.map((row) => ({ ...row, images: photos.get(row.id) ?? [] })) as CatalogItem[];
 }
 
 /**

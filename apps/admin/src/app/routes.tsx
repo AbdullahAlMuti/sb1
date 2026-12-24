@@ -27,6 +27,7 @@ const coupons = page(() => import("@/modules/billing/coupons"));
 const titleRules = page(() => import("@/modules/listing-rules/TitlesPage"));
 const descriptionRules = page(() => import("@/modules/listing-rules/DescriptionsPage"));
 const wordRules = page(() => import("@/modules/listing-rules/WordsPage"));
+const mustSell = page(() => import("@/modules/ebay/must-sell/MustSellPage"));
 const templates = page(() => import("@/modules/ebay/TemplatesPage"));
 const template = page(() => import("@/modules/ebay/TemplatePage"));
 const ebayMenu = page(() => import("@/modules/ebay/MenuPage"));
@@ -104,9 +105,10 @@ export const adminRoutes: AdminRouteDef[] = [
   { path: "ebay", label: "Orders", group: "eBay", words: "sync sellers", ...ebayOrders, prefetch: prefetchEbay, redirectFrom: ["ebay-app/*"] },
   {
     path: "products", label: "Products", group: "eBay", load: products.load, element: withTabs(productTabs, products.element),
-    redirectFrom: ["profitable-products", "must-sell", "best-selling", "product-intelligence", "products/recommendations", "products/analytics", "products/settings"],
+    redirectFrom: ["profitable-products", "best-selling", "product-intelligence", "products/recommendations", "products/analytics", "products/settings"],
   },
   { path: "products/taxonomy", title: "Suppliers and categories", place: "eBay products", element: withTabs(productTabs, taxonomy.element) },
+  { path: "must-sell", label: "Must Sell", group: "eBay", words: "paste supplier links price stock check one click", ...mustSell },
   {
     path: "listing-rules", label: "Listing rules", group: "eBay", words: "title instructions prompt ai", load: titleRules.load, element: withTabs(ruleTabs, titleRules.element),
     redirectFrom: ["prompts"],

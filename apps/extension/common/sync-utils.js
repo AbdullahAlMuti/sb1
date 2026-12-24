@@ -340,121 +340,6 @@ const SyncUtils = (() => {
     return Array.from(aggregatedOrdersMap.values());
   }
 
-  // 📋 GOOGLE SHEET LOGGING (Moved from background.js)
-  //
-  // DATA FLOW / PRIVACY:
-  //   Exporting listing data to a Google Sheet is an OPT-IN feature. The
-  //   destination is ONLY the user's own Google Apps Script URL, which they
-  //   paste into Settings. There is NO developer-owned default endpoint — if
-  //   the user has not configured a URL, getGoogleSheetUrl() returns null and
-  //   every sender below becomes a no-op. This guarantees no listing data is
-  //   ever silently transmitted to a developer-controlled server (W2 fix).
-
-  // Only accept a user-configured Google Apps Script webhook or Hyperagent webhook.
-  // Anything else (empty, http, other host) is rejected so we never POST user data to an unexpected origin.
-  function isValidGoogleScriptUrl(url) {
-    return typeof url === 'string' && (
-      /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec(?:\?.*)?$/.test(url) ||
-      /^https:\/\/hyperagent\.com\/api\/webhooks\/[A-Za-z0-9_-]+\/receive(?:\?.*)?$/.test(url)
-    );
-  }
-
-  async function getGoogleSheetUrl() {
-    const read = async () => {
-      const result = await chrome.storage.local.get([
-        'googleAppsScriptUrl',
-        'googleSheetUrl'
-      ]);
-      const url = result['googleAppsScriptUrl'] || result['googleSheetUrl'] || null;
-
-      // No developer-owned fallback. Reject anything that is not the user's
-      // own valid Apps Script webhook.
-      if (!isValidGoogleScriptUrl(url)) {
-        syncLog('info', 'Sheet export skipped: user must configure an export endpoint in Settings');
-        return null;
-      }
-      return url;
-    };
-
-    if (typeof PerformanceUtils !== 'undefined') {
-      return PerformanceUtils.withCache('googleSheetUrl', read, 5 * 60 * 1000);
-    }
-    return read();
-  }
-
-  function todayISO() {
-    const d = new Date();
-    const pad = n => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  }
-
-  async function logToSheetMinimal({ title, sku, ebayPrice, supplierPrice, supplierUrl }) {
-    try {
-      const payload = {
-        date: todayISO(),
-        title,
-        sku,
-        ebay_price: (ebayPrice !== undefined && ebayPrice !== null) ? String(ebayPrice) : '',
-        supplier_price: (supplierPrice !== undefined && supplierPrice !== null) ? String(supplierPrice) : '',
-        supplier: (supplierUrl !== undefined && supplierUrl !== null) ? String(supplierUrl) : ''
-      };
-
-      const endpoint = await getGoogleSheetUrl();
-      if (!endpoint) return; // no user-configured export endpoint → local-only, nothing sent
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 30000);
-
-      try {
-        const res = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-          signal: controller.signal
-        });
-        clearTimeout(timeoutId);
-        if (!res.ok) {
-          const errorText = await res.text();
-          throw new Error(`Google Sheets request failed: ${res.status} ${res.statusText} - ${errorText}`);
-        }
-      } catch (fetchError) {
-        clearTimeout(timeoutId);
-        throw fetchError;
-      }
-    } catch (err) {
-      console.error('❌ ERROR IN logToSheetMinimal()', err);
-      throw err;
-    }
-  }
-
-  async function logToSheet(data) {
-    try {
-      const endpoint = await getGoogleSheetUrl();
-      if (!endpoint) return; // no user-configured export endpoint → local-only, nothing sent
-      await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data)
-      });
-      if (typeof ExtensionConfig !== 'undefined' && ExtensionConfig.FEATURES.DEBUG_MODE) console.log("✅ Logged to sheet (data hidden in prod)", data);
-    } catch (err) {
-      console.error("❌ Sheet logging failed:", err);
-    }
-  }
-
-  async function logProductToSheet({ sku, title, amazon_price, ebay_price, amazon_url }) {
-    try {
-      const endpoint = await getGoogleSheetUrl();
-      if (!endpoint) return; // no user-configured export endpoint → local-only, nothing sent
-      await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sku, title, amazon_price, ebay_price, amazon_url })
-      });
-    } catch (err) {
-      console.error("Sheet Logging Failed:", err);
-    }
-  }
-
   // ⏳ QUEUE MECHANISM FOR OFFLINE/FAILED SYNCS
 
   const syncQueue = {
@@ -515,10 +400,6 @@ const SyncUtils = (() => {
     recordListingSyncError,
     syncLog,
     parseEbayCsv,
-    getGoogleSheetUrl,
-    logToSheetMinimal,
-    logToSheet,
-    logProductToSheet,
     // Delegate auth functions to AuthHelper for window.SyncUtils backwards compatibility
     getAuthToken: () => {
       if (typeof AuthHelper !== 'undefined') return AuthHelper.getAuthToken();

@@ -131,8 +131,7 @@
 
     // Currency conversion is not implemented — a CAD/GBP/EUR cost priced as if
     // it were USD is a wrong price. Refuse (same rule as the server).
-    const currency = String(product.currency || 'USD').toUpperCase();
-    if (/^[A-Z]{3}$/.test(currency) && currency !== 'USD') {
+    if (_isForeign(product.currency)) {
       return { priced: false, reason: 'unsupported_currency', ruleVersion: ruleEntry.ruleVersion ?? null };
     }
 
@@ -164,9 +163,9 @@
     if (Array.isArray(product.variants)) {
       product.variants.forEach((v) => {
         if (!v) return;
-        // The scraper could not read THIS variant's own price: leave it
-        // unpriced (rule 1). It is excluded from upload downstream.
-        if (v.priceVerified === false) {
+        // The scraper could not read THIS variant's own price, or it is not in US
+        // dollars: leave it unpriced (rule 1).
+        if (v.priceVerified === false || _isForeign(v.currency)) {
           if (v.price_source !== 'manual') {
             delete v.finalPrice;
             delete v.ebayPrice;
@@ -203,6 +202,11 @@
       reason: pricedAnything ? null : 'no_valid_raw_price',
       ruleVersion: ruleEntry.ruleVersion ?? null,
     };
+  }
+
+  /** Named, and not US dollars. A bare "$" or no sign at all stays open: the seller sees the price. */
+  function _isForeign(currency) {
+    return !!currency && !/^(?:USD|(?:US ?)?\$)$/i.test(String(currency).trim());
   }
 
   /**

@@ -85,7 +85,9 @@
     // currency
     const currency = String(product.currency || 'USD').toUpperCase();
     if (/^[A-Z]{3}$/.test(currency) && currency !== 'USD') {
-      add('currency', 'block', `Supplier price is in ${currency} — only USD can be priced`);
+      add('currency', 'block', currency === 'XXX'
+        ? 'Supplier price is not in US dollars — only USD can be priced'
+        : `Supplier price is in ${currency} — only USD can be priced`);
     }
 
     // variants + price

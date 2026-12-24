@@ -11,6 +11,7 @@ declare global {
       REQUIRED_FIELDS: string[];
       validate(product: object): { valid: boolean; errors: string[] };
       assertContract(adapter: object): boolean;
+      conditionOf(raw: object): string | null;
     };
     SSSupplierRegistry: {
       register(adapter: object): object;

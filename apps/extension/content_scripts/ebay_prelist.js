@@ -838,7 +838,8 @@ function _ssShowDuplicateBlock(listing, onOverride) {
           success: true,
           listingId: runResult.listingId || null,
           variationCount: runResult.variationCount ?? 1,
-          draftId: runResult.draftId || null
+          draftId: runResult.draftId || null,
+          syncOk: runResult.syncOk
         });
       }
     } catch (err) {

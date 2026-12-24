@@ -33,12 +33,12 @@ const TABS = [
   },
   {
     title: "Bulk",
-    body: "Queue dozens of products and publish them to eBay in the background — all while you sleep.",
+    body: "Paste dozens of supplier links. SellerSuit saves them one by one as eBay drafts, ready for you to review and publish.",
     icon: "⚡",
     demo: [
-      { glyph: "📋", dot: "#e7eefb", text: "48 products queued for upload",         tag: "queued"    },
-      { glyph: "⚙️", dot: "#efe9fb", text: "Processing in background…",             tag: "running"   },
-      { glyph: "🎯", dot: "#e7f0e9", text: "48/48 listings live on eBay",           tag: "complete"  },
+      { glyph: "📋", dot: "#e7eefb", text: "48 links checked and waiting",          tag: "queued"    },
+      { glyph: "⚙️", dot: "#efe9fb", text: "Saving drafts one by one…",             tag: "running"   },
+      { glyph: "🎯", dot: "#e7f0e9", text: "48 drafts ready to publish",            tag: "complete"  },
     ],
   },
 ];

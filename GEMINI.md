@@ -1,3 +1,6 @@
+Read [`AGENTS.md`](AGENTS.md) first. It holds the product rules for every AI tool, including: the eBay
+lister never uses an eBay API.
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

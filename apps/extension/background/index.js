@@ -11,9 +11,10 @@
 // 6. ../common/retry-helper.js    - Registers global RetryHelper (reusable fetch with backoff logic)
 // 7. ../common/api-client.js       - Registers global ApiClient (unified backend fetch wrappers)
 // 8. ../common/sync-utils.js      - Registers global SyncUtils (order sync, sheets logging, offline queue)
-// 9. listing-runner.js            - Registers bulk scraper state machine and postCreateListing helpers
-// 10. alarm-handler.js            - Registers chrome.alarms schedule listener and settings sync scheduler
-// 11. message-router.js           - Registers the single main runtime.onMessage router layer
+// 9. page-reader.js, then listing-runner.js - Reads supplier pages; bulk listing worker and postCreateListing helpers
+// 10. must-sell-checker.js        - Keeps the Must Sell list up to date (admin only, off by default)
+// 11. alarm-handler.js            - Registers chrome.alarms schedule listener and settings sync scheduler
+// 12. message-router.js           - Registers the single main runtime.onMessage router layer
 // ═══════════════════════════════════════════════════════════
 
 import './setup.js';
@@ -95,7 +96,9 @@ import './sync-queue.js';
 import './order-sync-core.js';
 import './ebay-report.js';
 import './order-sync.js';
+import './page-reader.js';
 import './listing-runner.js';
+import './must-sell-checker.js';
 import './alarm-handler.js';
 import './message-router.js';
 

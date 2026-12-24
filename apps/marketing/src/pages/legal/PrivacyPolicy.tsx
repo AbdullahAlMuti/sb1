@@ -4,6 +4,7 @@ const PrivacyPolicy = () => {
   return (
     <LegalPageLayout
       title="Privacy Policy"
+      effectiveDate="December 23, 2026"
       description="This policy explains what SellerSuit collects, why we collect it, how we use it, and the choices available to users of the SellerSuit website, dashboard, and Chrome extension."
     >
       <section>
@@ -24,12 +25,12 @@ const PrivacyPolicy = () => {
         <h3 className="mb-3 mt-6 text-xl font-medium">eBay listing workflow data</h3>
         <ul className="list-disc space-y-2 pl-6 text-muted-foreground">
           <li>Product titles, prices, images, product identifiers, variants, item specifics, drafts, SKUs, listing status, and related listing workflow records.</li>
-          <li>eBay order sync data when you choose to use order management features. Because eBay order records include buyer information, this can include the <strong>buyer's name and shipping address</strong>, along with order identifiers, item and transaction details, status, and sync logs. This buyer information is read only when you trigger an order sync, using your own logged-in eBay session, and is used solely to display and manage your own sales in your dashboard. It is never sold or used for advertising.</li>
+          <li>eBay order sync data when you choose to use order management features. Because eBay order records include buyer information, this can include the <strong>buyer's name and shipping address</strong>, along with order identifiers, item and transaction details, status, and sync logs. This buyer information is read using your own logged-in eBay session, either when you press sync or automatically on a schedule you save. Automatic sync is off until you save a schedule, and you can turn it off at any time. When you open an eBay order page, the extension asks if it may save the orders you open. Only if you agree, it saves each opened order's number, dates, item details, amounts, earnings, and transaction ID, without the buyer's name or address. You can stop this at any time from the SellerSuit button on the order page. Order data is used solely to display and manage your own sales in your dashboard. It is never sold or used for advertising.</li>
         </ul>
 
         <h3 className="mb-3 mt-6 text-xl font-medium">Supplier page data processed by the extension</h3>
         <p className="leading-relaxed text-muted-foreground">
-          When you use SellerSuit on supported supplier websites, the extension reads page content needed to build eBay listing assets, such as product names, prices, images, options, and product identifiers. This happens only on the supplier pages you are actively viewing and act on — there is no background browsing collection. Supported supplier surfaces currently include Amazon, Walmart, and AliExpress pages used for supplier-to-eBay listing workflows.
+          When you use SellerSuit on supported supplier websites, the extension reads page content needed to build eBay listing assets, such as product names, prices, images, options, and product identifiers. This happens when you import or list a product page you are viewing, and when you use Bulk Lister. With Bulk Lister, you add product links and start the run. The extension then opens those product pages one by one in its own Chrome window, reads them, and saves each product as a draft in your eBay account, using your own logged-in eBay session. It opens only links you added, and you can pause it at any time. Your links and the result of each one are saved in your SellerSuit account. We do not collect your general browsing history. Supported supplier surfaces currently include Amazon, Walmart, and AliExpress pages used for supplier-to-eBay listing workflows.
         </p>
 
         <h3 className="mb-3 mt-6 text-xl font-medium">AI feature inputs and outputs</h3>
@@ -77,7 +78,7 @@ const PrivacyPolicy = () => {
           <li>Stripe for payment processing, subscriptions, invoices, billing portal, and payment records.</li>
           <li>OpenAI and/or Lovable AI gateway for AI generation features when you request them.</li>
           <li>Resend or similar email infrastructure for transactional emails.</li>
-          <li>Google Apps Script only if you configure Google Sheets export. This feature is off by default and the extension ships with no default endpoint — listing data is sent only to a Google Apps Script URL that you supply in Settings. If you do not configure one, nothing is exported.</li>
+          <li>Google Apps Script only if you set up Google Sheets export in your dashboard settings. This is off by default. Listing and order data, including buyer names, is then sent from our servers only to the Google Apps Script URL you enter. The browser extension does not send data to Google Apps Script.</li>
           <li>Optional website analytics providers such as Google Analytics, Google Tag Manager, or Plausible if enabled on the website.</li>
         </ul>
       </section>

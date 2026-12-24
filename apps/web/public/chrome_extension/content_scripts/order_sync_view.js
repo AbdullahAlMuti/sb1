@@ -56,8 +56,9 @@
   /**
    * state: what the engine stored (null when nobody is signed in to SellerSuit).
    * progress: the running sync, or null. flash: a short message on show, or null.
+   * askOrder: an order is open and the seller has not said yet if it may be saved.
    */
-  function view({ state, progress, flash }, now) {
+  function view({ state, progress, flash, askOrder }, now) {
     const on = !!state?.schedule?.enabled;
     const base = { look: on ? 'idle' : 'off', text: '', lines: [], fix: null, canSync: true, syncing: false };
 
@@ -93,10 +94,25 @@
       lines.push(result.updated ? `${orders(result.updated)} updated` : 'Everything is up to date');
     }
 
+    if (!state.lastSuccessAt) {
+      lines.push('Sync now saves your orders from the last 90 days to your SellerSuit account, including buyer names, usernames and shipping addresses.');
+    }
+
     const out = { ...base, lines, next: on && state.nextAt ? `Next sync ${when(state.nextAt, now)}` : 'Orders sync only when you press Sync now' };
     if (need) return { ...out, look: 'alert', text: need.text, fix: { label: need.label, open: need.open } };
     if (help?.open) out.fix = { label: help.label, open: help.open };
-    return flash ? { ...out, look: flash.look, text: flash.text } : out;
+    if (flash) return { ...out, look: flash.look, text: flash.text };
+    return askOrder ? { ...out, look: 'idle', text: 'Save this order?' } : out;
+  }
+
+  /**
+   * May an order the seller opens on eBay be saved? 'yes', 'no', 'ask', or null when
+   * nobody is signed in to SellerSuit. The answer belongs to the account that gave it.
+   */
+  function orderChoice({ orderSync, orderPages }) {
+    if (!orderSync?.userId) return null;
+    if (orderPages?.userId !== orderSync.userId) return 'ask';
+    return orderPages.on === true ? 'yes' : 'no';
   }
 
   /** Hidden for good, or until a moment that has not come yet. */
@@ -120,5 +136,5 @@
     return same ? null : { mode: 'interval', everyHours: draft.everyHours };
   }
 
-  root.SSOrderSyncView = { view, ending, isHidden, tomorrow, changedSchedule, ago, when };
+  root.SSOrderSyncView = { view, ending, isHidden, tomorrow, changedSchedule, orderChoice, ago, when };
 })(window);

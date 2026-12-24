@@ -59,11 +59,23 @@ describe('SSPricingApply — unverified variants and cost inputs', () => {
 
   test('a non-USD product is refused, not priced as if it were USD', () => {
     const win = loadPricing();
+    for (const currency of ['XXX', '\u20b9', 'z\u0142']) {
+      const other = { supplier: 'amazon', price: 20, currency };
+      assert.equal(win.SSPricingApply.applyWithRules(other, RULES, 'amazon').reason, 'unsupported_currency', currency);
+      assert.equal(other.finalPrice, undefined);
+    }
     const product = { supplier: 'amazon', price: 20, currency: 'CAD' };
     const out = win.SSPricingApply.applyWithRules(product, RULES, 'amazon');
     assert.equal(out.priced, false);
     assert.equal(out.reason, 'unsupported_currency');
     assert.equal(product.finalPrice, undefined);
+  });
+
+  test('a variation in another currency is left unpriced', () => {
+    const win = loadPricing();
+    const variants = ['USD', null, undefined, 'BDT', 'XXX'].map((currency) => ({ price: 20, currency }));
+    win.SSPricingApply.applyWithRules({ supplier: 'aliexpress', price: 20, currency: 'USD', variants }, { suppliers: [{ ...RULES.suppliers[0], supplierKey: 'aliexpress' }] }, 'aliexpress');
+    assert.deepEqual(variants.map((v) => v.finalPrice > 20), [true, true, true, false, false]);
   });
 });
 

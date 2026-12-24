@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Bulk Lister prototype</title>
+<meta name="claude:search" content="A clickable prototype of a bulk eBay listing screen. A person pastes supplier links or drops a CSV, sees each link checked with a reason, chooses drafts or live, runs the queue, and reads a final report. Cream and coral dashboard with a side menu, tables and dialogs. All products are samples.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#faf9f5,#181715);--card:light-dark(#fff,#252320);--soft:light-dark(#f5f0e8,#1f1e1b);--ink:light-dark(#141413,#faf9f5);
+--mut:light-dark(#66635b,#b3b0a8);--line:light-dark(#e3dcd3,#3a3834);--cta:#b04f31;--link:light-dark(#a04427,#eb9a7e);
+--good:light-dark(#22703a,#83d397);--goodbg:light-dark(#e6f4ea,#1d3324);--warn:light-dark(#855300,#f0bd68);--warnbg:light-dark(#fdf1da,#3a2d14);
+--bad:light-dark(#a83232,#f19b9b);--badbg:light-dark(#fbe9e8,#3d2020);--run:light-dark(#1f5fa8,#92c0f5);--runbg:light-dark(#e6effa,#1b2b3f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Plus Jakarta Sans",Inter,system-ui,sans-serif;line-height:1.2;margin:0}h1{font-size:28px;font-weight:800}h2{font-size:18px}h3{font-size:16px}p{margin:0}
+.proto{background:var(--ink);color:var(--bg);font-size:13px;padding:7px 16px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;justify-content:center}
+.proto button{background:none;border:0;color:inherit;text-decoration:underline;font:inherit;padding:4px;cursor:pointer}
+.app{display:grid;grid-template-columns:216px minmax(0,1fr);max-width:1440px;margin:auto}
+aside{padding:22px 14px;border-right:1px solid var(--line);min-height:calc(100vh - 36px)}
+.logo{font:800 19px "Plus Jakarta Sans",Inter,sans-serif;padding:0 10px 18px}
+aside span{display:block;padding:9px 10px;border-radius:9px;color:var(--mut);font-size:14px}aside .on{background:var(--soft);color:var(--ink);font-weight:600}
+main{padding:26px clamp(16px,3vw,36px) 60px;display:grid;gap:18px;align-content:start}
+.top{display:flex;flex-wrap:wrap;gap:10px 18px;justify-content:space-between;align-items:end}
+.mut{color:var(--mut)}.sm{font-size:13.5px}
+.conn{display:flex;gap:8px;flex-wrap:wrap}.pill{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:3px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+.g{background:var(--goodbg);color:var(--good)}.w{background:var(--warnbg);color:var(--warn)}.b{background:var(--badbg);color:var(--bad)}.r{background:var(--runbg);color:var(--run)}.n{background:var(--soft);color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.two{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,1fr);gap:18px}
+.btn{min-height:44px;padding:9px 18px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 15px Inter,system-ui,sans-serif;cursor:pointer}
+.btn:hover{background:var(--soft)}.btn.p{background:var(--cta);border-color:var(--cta);color:#fff}.btn.p:hover{background:#963f24}.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.s{padding:5px 12px;font-size:13.5px;min-height:36px}
+:is(button,input,textarea,select,a,label):focus-visible{outline:3px solid var(--link);outline-offset:2px}
+textarea{width:100%;height:190px;resize:vertical;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:14px/1.6 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto}
+.addc{display:flex;flex-direction:column}.addc textarea{flex:1;min-height:190px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.sp{justify-content:space-between}
+.opt{display:grid;grid-template-columns:22px 1fr;gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;margin-top:10px}
+.opt:has(:checked){border-color:var(--link);background:var(--soft)}.opt input{width:18px;height:18px;accent-color:var(--cta);margin:3px 0}
+.set{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}.set:first-of-type{margin-top:14px}
+select,.price{min-height:44px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink);font:16px Inter,system-ui,sans-serif;padding:6px 10px}.price{width:110px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 4px}.tabs button{min-height:40px;border:0;background:none;color:var(--mut);font:600 14px Inter,sans-serif;padding:6px 12px;border-radius:99px;cursor:pointer}.tabs [aria-pressed=true]{background:var(--soft);color:var(--ink)}
+.it{display:grid;grid-template-columns:44px minmax(0,1.5fr) minmax(0,1.35fr) 190px;gap:4px 14px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.ic{width:44px;height:44px;border-radius:9px;background:var(--soft);display:grid;place-items:center;font-weight:700;font-size:14px;color:var(--mut)}
+.nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.act{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.bar{display:flex;height:14px;border-radius:99px;overflow:hidden;background:var(--soft);margin:14px 0 12px}.bar i{display:block;transition:width .4s}
+.nums{display:flex;flex-wrap:wrap;gap:8px 26px}.nums b{font:800 24px "Plus Jakarta Sans",Inter,sans-serif;margin-right:6px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:14px}.steps div{padding:9px 12px;border-radius:9px;background:var(--soft);color:var(--mut);font-size:14px}.steps .d{background:var(--goodbg);color:var(--good)}.steps .c{background:var(--runbg);color:var(--run);font-weight:600}
+.note{border-radius:12px;padding:16px 18px;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}.note>div:first-child{flex:1 1 300px}.note p{color:var(--ink)}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:24px;width:min(500px,calc(100vw - 32px))}dialog::backdrop{background:#0008}dialog p{margin:10px 0}dialog .row{margin-top:18px;justify-content:flex-end}
+.ck{display:flex;gap:10px;margin-top:14px;cursor:pointer}.ck input{width:20px;height:20px;flex:none;accent-color:var(--cta)}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:9px;font-weight:600;font-size:14px;max-width:90vw}#toast:empty{display:none}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}aside{display:none}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){.it{grid-template-columns:44px minmax(0,1fr)}.it>.st,.it>.act{grid-column:2;justify-content:flex-start}.nm{white-space:normal}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div class="proto"><span>Prototype with sample products. Nothing is sent to eBay.</span><button id="again">Start over</button></div>
+<div class="app"><aside><div class="logo">SellerSuit</div><span>Overview</span><span>Listings</span><span>Orders</span><span class="on">Bulk Lister</span><span>Listing Template</span><span>Auto Orders</span><span>Product Research</span><span>Calculator</span><span>Extension</span></aside>
+<main id="main"></main></div>
+<dialog id="dlg"></dialog><div id="toast" role="status"></div>
+<script>{
+const $=q=>document.querySelector(q),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const SAMPLE=`https://www.amazon.com/dp/B0C1XK7Q2M
+https://www.walmart.com/ip/Ceramic-Plant-Pot/5031977412
+https://www.aliexpress.com/item/1005006412873390.html
+https://www.amazon.com/dp/B0D4MZ81TR
+https://www.amazon.com/Laptop-Stand/dp/B0C1XK7Q2M?tag=deal-21
+https://www.temu.com/kitchen-rack-g-601099512.html
+https://www.amazon.de/dp/B09NQK4V7L
+https://www.amazon.com/s?k=desk+lamp
+https://www.amazon.com/dp/B0B7T3N8VD
+https://www.walmart.com/ip/Storage-Bins/8812045531
+https://www.aliexpress.com/item/1005007730915524.html
+https://www.walmart.com/ip/Bath-Mat/2290176345`;
+// title, cost, price, how the sample run ends
+const KNOWN={B0C1XK7Q2M:['Adjustable laptop stand, aluminium',18.4,29.99,'ok'],'5031977412':['Ceramic plant pots, set of 3',14.97,26.49,'ok'],
+'1005006412873390':['LED desk lamp with clamp',11.2,24.99,'lost'],B0D4MZ81TR:['Folding camping chair',31.5,49.99,'captcha'],
+'8812045531':['Fabric storage bins, pack of 6',19.88,'','stock'],'1005007730915524':['Silicone baking mat, 4 colours',4.6,13.99,'ok'],'2290176345':['Memory foam bath mat',12.5,22.99,'details']};
+const NAMES={amazon:['Amazon','Am'],walmart:['Walmart','Wa'],aliexpress:['AliExpress','Al'],temu:['Temu','Te'],other:['Unknown','?']};
+const fresh=()=>({view:'add',text:SAMPLE,items:[],mode:'draft',gap:'60',ai:false,filter:'all',cur:null,step:0,pause:null,solved:false,agreed:false});
+let S=fresh(),timer=null,uid=1;
+const read=u=>{let x;try{x=new URL(/^https?:/i.test(u)?u:'https://'+u)}catch{return{sup:'other',bad:'This is not a web link.'}}
+ const h=x.hostname.toLowerCase(),p=x.pathname,m=h.match(/(?:^|\.)(amazon|walmart|aliexpress|temu)\.(.+)$/);
+ if(!m)return{sup:'other',bad:'This supplier is not supported yet.'};const sup=m[1];
+ if(sup=='temu')return{sup,bad:'Temu is not supported yet.'};
+ if(sup!='aliexpress'&&m[2]!='com')return{sup,bad:'Only the US store works for now. Prices must be in US dollars.'};
+ const id=(sup=='amazon'?p.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})/i):sup=='walmart'?p.match(/\/ip\/(?:[^/]+\/)?(\d+)/):p.match(/\/item\/(\d+)/))?.[1]?.toUpperCase();
+ return id?{sup,id}:{sup,bad:'This is not a product page. Open one product and copy its link.'}};
+const add=(url,price)=>{const r=read(url),k=KNOWN[r.id]||[],it={n:uid++,url,sup:r.sup,id:r.id,title:null,known:k,cost:k[1],price:k[2],state:'ready',why:''};
+ if(r.bad)it.state='bad',it.why=r.bad;
+ else if(S.items.some(o=>o.sup==r.sup&&o.id==r.id&&o.state!='bad'))it.state='bad',it.why='Repeated. The same product is already in this list.';
+ else if(r.id=='B0B7T3N8VD')it.state='bad',it.why='You already have this product in your listings.';
+ else if(price){it.raw=price;if(/^\d+\.\d{1,2}$|^\d+$/.test(price))it.price=+price;else it.state='fix',it.why='The price “'+price+'” is unclear. Type the price in US dollars.'}
+ S.items.push(it)};
+const take=t=>t.split(/[\s,;]+/).filter(x=>/\.|^http/.test(x)).slice(0,200);
+const cnt=(...s)=>S.items.filter(i=>s.includes(i.state)).length;
+const st=i=>({ready:['g','Ready'],fix:['w','Needs a fix'],bad:['b','Can’t be listed'],wait:['n','Waiting'],work:['r',STEPS()[S.step]],draft:['g','Draft saved'],live:['g','Live on eBay'],failed:['b','Failed'],skipped:['n','Skipped'],check:['w','Check on eBay']})[i.state];
+const STEPS=()=>['Reading supplier page','Checking product','Creating eBay draft',...(S.mode=='live'?['Publishing']:[])];
+const money=v=>v?'$'+(+v).toFixed(2):'';
+const row=i=>{const[c,l]=st(i),N=NAMES[i.sup];let a='';
+ if(i.state=='fix'&&S.view=='add')a=`<input class="price" id="p${i.n}" inputmode="decimal" placeholder="0.00" aria-label="Price in US dollars"><button class="btn s" data-a="fix" data-n="${i.n}">Save</button>`;
+ else if(S.view=='add')a=`<button class="btn s" data-a="rm" data-n="${i.n}">Remove</button>`;
+ else if(i.state=='check')a=`<button class="btn s" data-a="ask" data-n="${i.n}">Resolve</button>`;
+ else if(i.state=='failed'||i.state=='skipped')a=`<button class="btn s" data-a="retry" data-n="${i.n}">Try again</button>`;
+ else if(i.state=='draft'||i.state=='live')a=`<button class="btn s" data-a="ebay">Open on eBay</button>`;
+ return`<div class="it"><div class="ic" aria-hidden="true">${N[1]}</div><div><div class="nm">${esc(i.title||N[0]+(i.id?' product '+i.id:' link'))}</div><div class="mut sm nm" style="font-weight:400">${i.title&&i.price?`Cost ${money(i.cost)}, eBay price ${money(i.price)}`:esc(i.url.replace(/^https?:\/\/(www\.)?/,''))}</div></div><div class="st"><span class="pill ${c}">${l}</span>${i.why?`<div class="sm" style="margin-top:4px">${esc(i.why)}</div>`:''}</div><div class="act">${a}</div></div>`};
+const list=(tabs)=>{const f=tabs.find(t=>t[0]==S.filter)||tabs[0],it=S.items.filter(i=>!f[2]||f[2].includes(i.state));
+ return`<div class="tabs">${tabs.map(t=>`<button data-a="tab" data-k="${t[0]}" aria-pressed="${t==f}">${t[1]} ${t[2]?cnt(...t[2]):S.items.length}</button>`).join('')}</div>${it.map(row).join('')||'<p class="mut" style="padding:18px 0">Nothing here.</p>'}`};
+const head=(s,x='')=>`<div class="top"><div><h1>Bulk Lister</h1><p class="mut">${s}</p></div><div class="conn">${x||'<span class="pill g">Extension connected</span><span class="pill g">Signed in to eBay.com</span>'}</div></div>`;
+const V={
+add(){const r=cnt('ready'),f=cnt('fix'),live=S.mode=='live';return head('Add supplier links. We check each one, then list them on eBay one by one.')+
+`<div class="two"><section class="card addc"><div class="row sp"><h2>Add product links</h2><span class="mut sm">Amazon.com, Walmart.com, AliExpress</span></div>
+<textarea id="links" spellcheck="false" aria-label="Product links" placeholder="Paste links here, one per line">${esc(S.text)}</textarea>
+<div class="row sp"><div class="row"><label class="btn" for="csv" tabindex="0">Upload CSV</label><input id="csv" type="file" accept=".csv,text/csv" hidden><button class="btn" data-a="samplecsv">Try a sample CSV</button></div><button class="btn p" data-a="check">Check links</button></div></section>
+<section class="card"><h2>How to list them</h2>
+<label class="opt"><input type="radio" name="mode" id="mDraft" value="draft" ${live?'':'checked'}><span><b>Save as drafts</b><br><span class="mut sm">You review and publish on eBay. Recommended.</span></span></label>
+<label class="opt"><input type="radio" name="mode" id="mLive" value="live" ${live?'checked':''}><span><b>Publish live</b><br><span class="mut sm">Buyers can order right away. Incomplete items stay drafts.</span></span></label>
+<div class="set"><label for="gap">Time between items</label><select id="gap">${[['30','30 seconds'],['60','1 minute'],['120','2 minutes'],['300','5 minutes']].map(o=>`<option value="${o[0]}" ${S.gap==o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div>
+<label class="set"><span>Write titles with AI<br><span class="mut sm">Uses 1 credit for each item</span></span><input type="checkbox" id="ai" ${S.ai?'checked':''} style="width:22px;height:22px;accent-color:var(--cta)"></label></section></div>
+${S.items.length?`<section class="card"><div class="row sp"><div><h2>${r} of ${S.items.length} links are ready</h2><p class="mut sm">Your plan has room for 412 more listings. You have 236 credits.</p></div><button class="btn p" data-a="start" ${r?'':'disabled'}>${live?'Publish':'Save'} ${r} ${live?'live':r==1?'draft':'drafts'}</button></div>
+${list([['all','All'],['ready','Ready',['ready']],['fix','Needs a fix',['fix']],['bad','Can’t be listed',['bad']]])}</section>`:''}`},
+run(){const T=S.items.length-cnt('fix','bad'),done=T-cnt('wait','work'),c=S.items.find(i=>i.n==S.cur),w=(n)=>n/T*100+'%';
+return head('You can close this page. Keep Chrome open and your computer awake.',S.pause?'<span class="pill w">Paused</span>':'<span class="pill r">Running</span>')+
+(S.pause?`<section class="note w"><div><h3>${S.pause=='captcha'?'Amazon wants to check you’re not a robot':'Paused'}</h3><p>${S.pause=='captcha'?'Solve the check in the open Amazon tab, then continue. This product went back to waiting, so nothing is lost.':'Waiting products are safe. Continue whenever you like.'}</p></div><button class="btn p" data-a="go">${S.pause=='captcha'?'I’ve solved it, continue':'Continue'}</button></section>`:'')+
+`<section class="card"><div class="row sp"><h2>${done} of ${T} finished</h2>${S.pause?'':'<button class="btn" data-a="pause">Pause after this item</button>'}</div>
+<div class="bar" role="img" aria-label="${done} of ${T} finished"><i style="width:${w(cnt('draft','live'))};background:var(--good)"></i><i style="width:${w(cnt('check'))};background:var(--warn)"></i><i style="width:${w(cnt('failed','skipped'))};background:var(--bad)"></i></div>
+<div class="nums"><span><b>${cnt('draft','live')}</b>saved</span><span><b>${cnt('check')}</b>to check</span><span><b>${cnt('failed','skipped')}</b>not listed</span><span><b>${cnt('wait')}</b>waiting</span></div>
+${c?`<div style="margin-top:18px"><h3>${esc(c.title||NAMES[c.sup][0]+' product '+c.id)}</h3><div class="steps">${STEPS().map((s,i)=>`<div class="${i<S.step?'d':i==S.step?'c':''}">${s}</div>`).join('')}</div></div>`:''}</section>
+<section class="card"><h2>Products</h2>${list([['all','All'],['wait','Waiting',['wait','work']],['done','Finished',['draft','live']],['you','Need you',['check','failed','skipped']],['out','Left out',['fix','bad']]])}</section>`},
+report(){const ok=cnt('draft','live'),ch=cnt('check'),no=cnt('failed','skipped'),out=cnt('fix','bad'),live=S.mode=='live';return head('Finished. Every link has a result.')+
+`<section class="card"><h2 style="font-size:24px">${ok} ${live?'on eBay':ok==1?'draft saved':'drafts saved'}${ch+no?`, ${ch+no} ${ch+no==1?'needs':'need'} you`:''}</h2><p class="mut">${live?'Live items can receive orders now. Any draft shows what is missing.':'Drafts are not visible to buyers until you publish them on eBay.'}${out?` ${out} ${out==1?'link was':'links were'} left out before the run.`:''}</p>
+<div class="row" style="margin-top:16px"><button class="btn p" data-a="new">List more products</button>${no?'<button class="btn" data-a="retryall">Try failed again</button>':''}${ch+no?'<button class="btn" data-a="copy">Copy links that need me</button>':''}<button class="btn" data-a="dl">Download report</button></div></section>
+<section class="card"><h2>Results</h2>${list([['all','All'],['done','Saved',['draft','live']],['you','Need you',['check','failed','skipped']],['out','Left out',['fix','bad']]])}</section>`}};
+const draw=()=>{const id=document.activeElement?.id;$('#main').innerHTML=V[S.view]();if(id&&id!='main')document.getElementById(id)?.focus()};
+const toast=m=>{$('#toast').textContent=m;clearTimeout(toast.t);toast.t=setTimeout(()=>$('#toast').textContent='',2600)};
+const ask=h=>{$('#dlg').innerHTML=h;$('#dlg').showModal()};
+const tick=()=>{if(S.view!='run'||S.pause)return stop();let c=S.items.find(i=>i.n==S.cur);
+ if(!c){if(S.hold){S.hold=false;S.pause='user';stop();return draw()}c=S.items.find(i=>i.state=='wait');if(!c){S.view='report';S.filter='all';stop();return draw()}S.cur=c.n;S.step=0;c.state='work';c.why='';return draw()}
+ const end=c.known[3]||'ok',fin=(s,w='')=>{c.state=s;c.why=w;S.cur=null};
+ if(S.step==0){if(end=='captcha'&&!S.solved){fin('wait');S.pause='captcha';stop();return draw()}c.title=c.known[0]||NAMES[c.sup][0]+' product '+c.id;c.cost??=15;c.price||=end=='stock'?'':24.99;S.step=1}
+ else if(S.step==1){if(end=='stock')fin('skipped','Out of stock at Walmart.');else S.step=2}
+ else if(S.step==2){if(end=='lost'&&!c.resolved)fin('check','We lost contact while eBay was saving this. Please look before trying again.');else if(end=='details')fin('draft','eBay needs a material and size before you publish.');else if(S.mode=='live')S.step=3;else fin('draft')}
+ else fin('live');draw()};
+const stop=()=>{clearInterval(timer);timer=null},play=()=>{stop();timer=setInterval(tick,1000)};
+const begin=()=>{S.items.forEach(i=>{if(i.state=='ready')i.state='wait'});S.view='run';S.filter='all';S.cur=null;S.pause=null;S.hold=false;draw();scrollTo(0,0);play()};
+const starting=()=>{if(!S.agreed)return ask(`<h2>Before your first run</h2><p>eBay allows dropshipping from wholesale suppliers. It does not allow listing an item and then buying it from another store or marketplace that ships to your customer. eBay can limit or suspend accounts for this.</p><p>You are responsible for following eBay’s rules.</p><label class="ck"><input type="checkbox" id="agree"><span>I understand and want to continue</span></label><div class="row"><button class="btn" data-a="close">Cancel</button><button class="btn p" data-a="agreed" id="agreeGo" disabled>Continue</button></div>`);
+ const n=cnt('ready');if(S.mode=='live')return ask(`<h2>Publish ${n} ${n==1?'item':'items'} live?</h2><p>Buyers can order as soon as each one is published. eBay may charge listing fees. Items with missing details stay drafts.</p><div class="row"><button class="btn" data-a="close">Cancel</button><button class="btn p" data-a="begin">Publish ${n} live</button></div>`);begin()};
+const again=i=>{i.state='wait';i.why='';if(i.known[3]=='stock')i.known=[i.known[0],i.known[1],31.99,'ok']};
+const resume=()=>{S.view='run';S.filter='all';S.pause=null;S.cur=null;draw();play()};
+const A={check(){S.text=$('#links').value;const L=take(S.text);S.items=S.items.filter(i=>i.csv);L.forEach(u=>add(u));S.filter='all';draw();toast(L.length?L.length+' links checked':'Paste at least one link first')},
+samplecsv(){csv('url,title,price\nhttps://www.amazon.com/dp/B0CQ5R2LJN,"Desk organiser, bamboo",34.99\nhttps://www.walmart.com/ip/Office-Chair/7745120098,Office chair,"1,299"')},
+tab(d){S.filter=d.k;draw()},rm(d){S.items=S.items.filter(i=>i.n!=d.n);draw()},
+fix(d){const i=S.items.find(i=>i.n==d.n),v=$('#p'+d.n).value.trim();if(!/^\d+(\.\d{1,2})?$/.test(v)||!+v)return toast('Type a price such as 1299.00');i.price=+v;i.state='ready';i.why='';draw();toast('Price saved: '+money(v))},
+start:starting,agreed(){S.agreed=true;$('#dlg').close();starting()},begin(){$('#dlg').close();begin()},close(){$('#dlg').close()},
+pause(){S.hold=true;toast('Pausing after this item')},go(){if(S.pause=='captcha')S.solved=true;S.pause=null;draw();play()},
+ask(d){const i=S.items.find(i=>i.n==d.n);ask(`<h2>Is this on eBay?</h2><p><b>${esc(i.title)}</b></p><p>We lost contact while eBay was saving it. Look in your eBay drafts, then tell us what you see. This stops the same product being listed twice.</p><div class="row"><button class="btn" data-a="ebay">Open eBay drafts</button><button class="btn" data-a="no" data-n="${i.n}">It’s not there</button><button class="btn p" data-a="yes" data-n="${i.n}">It’s there</button></div>`)},
+yes(d){const i=S.items.find(i=>i.n==d.n);i.state='draft';i.why='Confirmed by you.';$('#dlg').close();draw()},
+no(d){const i=S.items.find(i=>i.n==d.n);i.resolved=true;again(i);$('#dlg').close();S.view=='run'?draw():resume()},
+retry(d){again(S.items.find(i=>i.n==d.n));S.view=='run'?draw():resume()},retryall(){S.items.filter(i=>/failed|skipped/.test(i.state)).forEach(again);resume()},
+copy(){navigator.clipboard?.writeText(S.items.filter(i=>/failed|skipped|check/.test(i.state)).map(i=>i.url).join('\n')).then(()=>toast('Links copied'),()=>toast('Your browser blocked copying'))},
+dl(){toast('In the real app, this downloads a CSV report')},ebay(){toast('In the real app, this opens eBay')},new(){const a=S.agreed;S=fresh();S.agreed=a;S.text='';draw()}};
+const csv=t=>{t=t.replace(/^\uFEFF/,'');const first=t.split(/\r?\n/)[0],sep=[',',';','\t'].sort((a,b)=>first.split(b).length-first.split(a).length)[0],R=[[]];let v='',q=false;
+ for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c=='"'){if(t[i+1]=='"')v+='"',i++;else q=false}else v+=c}else if(c=='"')q=true;else if(c==sep)R.at(-1).push(v),v='';else if(c=='\n')R.at(-1).push(v),v='',R.push([]);else if(c!='\r')v+=c}
+ R.at(-1).push(v);const H=R[0].map(h=>h.trim().toLowerCase()),u=H.findIndex(h=>/^(url|link|supplier_url)$/.test(h)),p=H.findIndex(h=>/price/.test(h)),ti=H.indexOf('title'),rows=(u<0?R:R.slice(1)).filter(r=>r.join('').trim());
+ rows.slice(0,200).forEach(r=>{add((r[Math.max(u,0)]||'').trim(),p<0?'':(r[p]||'').trim());const i=S.items.at(-1);i.csv=true;if(ti>=0&&r[ti])i.title=r[ti].trim(),i.known=[i.title,,,'ok']});S.filter='all';draw();toast(rows.length+' rows added from the CSV')};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a](b.dataset)});
+document.addEventListener('input',e=>{const t=e.target;if(t.id=='links')S.text=t.value;if(t.id=='agree')$('#agreeGo').disabled=!t.checked});
+document.addEventListener('change',e=>{const t=e.target;if(t.name=='mode'){S.mode=t.value;draw()}if(t.id=='gap')S.gap=t.value;if(t.id=='ai')S.ai=t.checked;if(t.id=='csv'&&t.files[0])t.files[0].text().then(csv)});
+document.addEventListener('dragover',e=>e.preventDefault());document.addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f&&S.view=='add')f.text().then(csv)});
+document.addEventListener('keydown',e=>{if(e.target.matches?.('label[for=csv]')&&/^(Enter| )$/.test(e.key)){e.preventDefault();$('#csv').click()}});
+const boot=()=>{stop();S=fresh();take(S.text).forEach(u=>add(u));draw()};$('#again').onclick=boot;
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({S,uid}));
+const go=d=>{if(d?.S){S=d.S;uid=d.uid;draw();if(S.view=='run'&&!S.pause)play()}else boot()};hot?.ready?hot.ready(go):go(hot?.data);
+}</script></body></html>

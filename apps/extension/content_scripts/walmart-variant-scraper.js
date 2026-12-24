@@ -42,6 +42,9 @@ window.SsWalmartVariantScraper = (() => {
     );
   }
 
+  /** Null when Walmart does not say it in one of these two words. */
+  const stockState = (status) => ({ IN_STOCK: 'in_stock', OUT_OF_STOCK: 'out_of_stock' })[status] || null;
+
   // Parent-level fields from the product JSON.
   function parseProduct(p) {
     if (!p || typeof p !== 'object') return null;
@@ -57,12 +60,14 @@ window.SsWalmartVariantScraper = (() => {
       title: p.name || '',
       brand: p.brand || '',
       price: price != null ? String(price) : '',
-      currency: p.priceInfo?.currentPrice?.currencyUnit || 'USD',
+      currency: p.priceInfo?.currentPrice?.currencyUnit || null,
+      conditionType: p.conditionType || '', // the adapter turns it into `condition`
       images,
       mainImage: images[0] || p.imageInfo?.thumbnailUrl || '',
       description: p.shortDescription || '',
       availabilityStatus: p.availabilityStatus || '',
       quantity: p.availabilityStatus === 'OUT_OF_STOCK' ? 0 : 1,
+      stockState: stockState(p.availabilityStatus),
     };
   }
 
@@ -121,8 +126,9 @@ window.SsWalmartVariantScraper = (() => {
         // it stays unpriced and is excluded from pricing + upload downstream.
         price: rawPrice != null ? String(rawPrice) : null,
         priceVerified: rawPrice != null,
-        currency: entry.priceInfo?.currentPrice?.currencyUnit || 'USD',
+        currency: entry.priceInfo?.currentPrice?.currencyUnit || null,
         quantity: entry.availabilityStatus === 'OUT_OF_STOCK' ? 0 : 1,
+        stockState: stockState(entry.availabilityStatus),
         img,
         imgProp,
         supplierVariantId: entry.usItemId || key,

@@ -63,17 +63,3 @@ describe('Auto Edit Mode — SellerSuitUploader honors the flags (ON vs OFF)', (
     assert.match(elseBranch, /compileTemplate/, 'OFF path must still apply the minimal-cleanup template compiler');
   });
 });
-
-describe('Auto Edit Mode — Bulk Lister symmetry (useAiTitle + useAiDescription)', () => {
-  test('bulk-core.js sanitizes both useAiTitle and useAiDescription into job settings', () => {
-    const src = read('background/bulk-core.js');
-    assert.match(src, /useAiTitle:\s*!!\(payload\.settings/);
-    assert.match(src, /useAiDescription:\s*!!\(payload\.settings/);
-  });
-
-  test('listing-runner.js forwards both flags onto the product before upload', () => {
-    const src = read('background/listing-runner.js');
-    assert.match(src, /state\.settings\.useAiTitle\)\s*product\s*=\s*\{\s*\.\.\.product,\s*useAiTitle:\s*true\s*\}/);
-    assert.match(src, /state\.settings\.useAiDescription\)\s*product\s*=\s*\{\s*\.\.\.product,\s*useAiDescription:\s*true\s*\}/);
-  });
-});

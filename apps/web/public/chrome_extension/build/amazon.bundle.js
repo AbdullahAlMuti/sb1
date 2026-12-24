@@ -12,7 +12,6 @@
 				WEB_APP_BASE: WEB_APP_DOMAIN,
 				WEB_APP_AUTH: `${WEB_APP_DOMAIN}/auth`,
 				WEB_APP_DASHBOARD: `${WEB_APP_DOMAIN}/dashboard`,
-				DEFAULT_GOOGLE_SHEET: "",
 				LOCAL_BACKEND: WEB_APP_DOMAIN,
 				AI_REMOVE_BG: `${WEB_APP_DOMAIN}/v1/ai/remove-bg`
 			});
@@ -2752,8 +2751,6 @@
 				FIRST_INSTALL: "firstInstall",
 				USER_ROLE: "userRole",
 				LICENSE_KEY: "licenseKey",
-				GOOGLE_SHEET_URL: "googleSheetUrl",
-				GOOGLE_APPS_SCRIPT_URL: "googleAppsScriptUrl",
 				LISTED_COUNT: "listedCount",
 				AUTO_WATERMARK_ENABLED: "autoWatermarkEnabled"
 			};
@@ -2865,36 +2862,6 @@
 					throw error;
 				}
 			}
-			/**
-			* Validate Google Apps Script URL format
-			* @param {string} url - URL to validate
-			* @returns {Object} Validation result with isValid and error message
-			*/
-			function validateGoogleScriptUrl(url) {
-				if (!url || typeof url !== "string") return {
-					isValid: false,
-					error: "URL is required"
-				};
-				try {
-					if (new URL(url).protocol !== "https:") return {
-						isValid: false,
-						error: "URL must use HTTPS"
-					};
-				} catch (e) {
-					return {
-						isValid: false,
-						error: "Invalid URL format"
-					};
-				}
-				if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec(\/|\?|$)/.test(url)) return {
-					isValid: false,
-					error: "URL must match pattern: https://script.google.com/macros/s/[SCRIPT_ID]/exec"
-				};
-				return {
-					isValid: true,
-					error: null
-				};
-			}
 			return {
 				KEYS,
 				getLocal,
@@ -2904,8 +2871,7 @@
 				setSync,
 				clearLocal,
 				exportSettings,
-				importSettings,
-				validateGoogleScriptUrl
+				importSettings
 			};
 		})();
 		if (typeof module !== "undefined" && module.exports) module.exports = StorageHelper;
@@ -11223,30 +11189,6 @@
 			paymentFixedFee
 		});
 		if (!result) return;
-		const sku = document.getElementById("sku-input")?.value || "";
-		let selectedTitle = "";
-		const aiTitleDisplay = document.getElementById("ai-generated-title");
-		const isDefaultText = (t) => t.includes("Click \"Generate\"");
-		if (aiTitleDisplay && !isDefaultText(aiTitleDisplay.innerText)) selectedTitle = aiTitleDisplay.innerText.trim();
-		else {
-			const selectedTitleRow = document.querySelector("#snipe-title-list .title-row.selected");
-			selectedTitle = selectedTitleRow ? selectedTitleRow.dataset.title : "";
-		}
-		const amazonLink = window.location.href;
-		if (sku && selectedTitle) try {
-			chrome.runtime.sendMessage({
-				action: "logSheet",
-				payload: {
-					title: selectedTitle,
-					sku,
-					ebay_price: result.finalPrice.toFixed(2),
-					amazon_price: amazonPrice.toFixed(2),
-					amazon_url: amazonLink
-				}
-			});
-		} catch (e) {
-			console.error("Sheet logging failed:", e);
-		}
 		const resultDiv = document.getElementById("calculator-result");
 		const priceDiv = document.getElementById("final-price");
 		if (resultDiv && priceDiv) {
@@ -11586,32 +11528,6 @@
 			if (skuPrefixSelect) skuPrefixSelect.value = prefix;
 			await chrome.storage.local.set({ ebaySku: generatedSku });
 			console.log("🔒 SKU saved to storage:", generatedSku);
-			let selectedTitle = "";
-			const aiTitleDisplay = document.getElementById("ai-generated-title");
-			const isDefaultText = (t) => t.includes("Click \"Generate\"");
-			if (aiTitleDisplay && !isDefaultText(aiTitleDisplay.innerText)) selectedTitle = aiTitleDisplay.innerText.trim();
-			else {
-				const selectedTitleRow = document.querySelector("#snipe-title-list .title-row.selected");
-				selectedTitle = selectedTitleRow ? selectedTitleRow.dataset.title : "";
-			}
-			const priceInput = document.getElementById("sell-it-for-input");
-			const ebayPrice = priceInput ? priceInput.value : "";
-			const amazonPriceInput = document.getElementById("supplier-price");
-			const amazonPrice = amazonPriceInput ? amazonPriceInput.value : "";
-			if (selectedTitle && ebayPrice && amazonPrice) try {
-				chrome.runtime.sendMessage({
-					action: "SAVE_TO_SHEET",
-					payload: {
-						title: selectedTitle,
-						sku: generatedSku,
-						ebayPrice,
-						amazonPrice,
-						amazonUrl: window.location.href
-					}
-				});
-			} catch (e) {
-				console.error("Sheet logging failed:", e);
-			}
 		} catch (error) {
 			console.error("❌ Error generating SKU:", error);
 		}
@@ -13234,31 +13150,27 @@
 				setTimeout(() => setStatus(wrapperEl, "", ""), 3500);
 			}
 		}
-		/** "+ Bulk": adds the product to the stored bulk queue once. */
+		/** "+ Bulk": adds the product to the inbox the dashboard's Bulk Lister reads. */
 		async function handleAddToBulk(wrapperEl, data) {
 			setStatus(wrapperEl, "loading", "Adding…");
-			const key = data.supplier + ":" + (data.productId || data.url);
 			try {
-				const stored = await new Promise((resolve) => chrome.storage.local.get(["sb1BulkQueue"], resolve));
-				const queue = Array.isArray(stored.sb1BulkQueue) ? stored.sb1BulkQueue : [];
-				if (queue.some((item) => item._key === key)) {
-					setStatus(wrapperEl, "success", "Already queued");
+				const { bulkInbox } = await new Promise((resolve) => chrome.storage.local.get(["bulkInbox"], resolve));
+				const inbox = Array.isArray(bulkInbox) ? bulkInbox : [];
+				if (inbox.some((item) => item.url === data.url)) {
+					setStatus(wrapperEl, "success", "Already in your Bulk Lister");
 					setTimeout(() => setStatus(wrapperEl, "", ""), 2e3);
 					return;
 				}
-				queue.push({
-					_key: key,
-					id: key,
+				inbox.push({
+					id: crypto.randomUUID(),
 					url: data.url,
-					title: data.title || "",
-					image: data.image || "",
+					title: data.title || null,
+					image: data.image || null,
 					supplier: data.supplier,
-					sourceId: data.productId || "",
-					upc: data.upc || "",
 					addedAt: Date.now()
 				});
-				await new Promise((resolve) => chrome.storage.local.set({ sb1BulkQueue: queue }, resolve));
-				setStatus(wrapperEl, "success", "Added ✓ (" + queue.length + " queued)");
+				await new Promise((resolve) => chrome.storage.local.set({ bulkInbox: inbox }, resolve));
+				setStatus(wrapperEl, "success", "Added to Bulk Lister ✓ (" + inbox.length + ")");
 			} catch (e) {
 				setStatus(wrapperEl, "error", "Failed to add");
 			}

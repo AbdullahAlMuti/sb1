@@ -14,7 +14,9 @@ const LOGOUT_STORAGE_KEYS = [
   "authTimestamp",
   "dashboardOrigin",
   "fulfillmentTask",
-  "copyButtonData"
+  "copyButtonData",
+  "mustSellChecker",
+  "mustSellCaptcha"
 ];
 
 // Write / state-changing (or credit-spending) actions. The auth gate re-verifies
@@ -23,8 +25,7 @@ const WRITE_ACTIONS = new Set([
   "START_OPTILIST", "SYNC_LISTING", "LISTING_PUBLISHED", "import_ebay",
   "sync_ebay_orders", "trigger_ebay_sync",
   "SS_AI_GENERATE", "GENERATE_TITLE", "GENERATE_AI_TITLES", "GENERATE_DESCRIPTION",
-  "AI_REMOVE_BG", "SAVE_TO_SHEET", "LOG_TO_SHEET", "logSheet",
-  "START_BULK_JOB", "RESUME_BULK_JOB"
+  "AI_REMOVE_BG", "BULK_WAKE"
 ]);
 
 function cleanPrice(price) {
@@ -218,6 +219,19 @@ function isTrustedAuthSender(sender) {
   return false;
 }
 
+// The Must Sell checker is switched on and off in the admin site, and nowhere else.
+function isAdminSite(sender) {
+  if (sender?.id !== chrome.runtime.id) return false;
+  try {
+    const { origin, hostname: host, port } = new URL(sender.url);
+    if (origin === 'https://admin.sellersuit.com') return true;
+    if (port !== '3002') return false;
+    // Dev only — the store build takes this line out.
+    if (host === 'localhost' || host === '127.0.0.1') return true;
+  } catch (_e) { /* no / invalid sender url */ }
+  return false;
+}
+
 // The order sync button runs only on Seller Hub, in the page itself, never in a frame.
 function isOrderSyncControl(sender) {
   return sender?.id === chrome.runtime.id
@@ -260,6 +274,7 @@ function routeMessage(request, sender, sendResponse) {
 
   if (request.action === 'LOGOUT_EXTENSION_SESSION') {
     (async () => {
+      await SSMustSellChecker.signOut();
       await AuthHelper.clearNewAuthSession();
       chrome.storage.local.remove(LOGOUT_STORAGE_KEYS, () => {
         sendResponse({ success: true });
@@ -493,6 +508,10 @@ function routeMessage(request, sender, sendResponse) {
         sendResponse({ ok: false, error: 'Invalid order' });
         return;
       }
+      if (!(await SSOrderSync.orderPagesAllowed())) {
+        sendResponse({ ok: false, error: 'The seller has not agreed to save opened orders.' });
+        return;
+      }
       const res = await AuthHelper.callEdgeFunction('sync-ebay-orders', request.payload);
       const ok = !res.error && !res.data?.failed;
       sendResponse({ ok, error: ok ? null : res.error || 'The order could not be saved.' });
@@ -515,6 +534,7 @@ function routeMessage(request, sender, sendResponse) {
         }
         if (request.cmd === 'save') await SSOrderSync.saveSchedule(request.schedule);
         else if (request.cmd === 'seen') await SSOrderSync.seen();
+        else if (request.cmd === 'orderPages') await SSOrderSync.saveOrderPages(request.on === true);
         else if (request.cmd === 'open') await openOrderSyncPage(request.page);
         else if (request.cmd === 'status') await SSOrderSync.ensurePlan();
         else throw new Error('Unknown command');
@@ -611,6 +631,8 @@ function routeMessage(request, sender, sendResponse) {
   if (request.action === 'LOGOUT') {
     (async () => {
       try {
+        await SSBulkRunner.signOut(); // first: it stops at once, the next two may wait for the server
+        await SSMustSellChecker.signOut(); // needs the sign-in to say it stopped
         await SSOrderSync.signOut();
         await chrome.storage.local.remove(LOGOUT_STORAGE_KEYS);
         // Also clear the new-auth device-session tokens so a web-app logout
@@ -640,16 +662,28 @@ function routeMessage(request, sender, sendResponse) {
     return true;
   }
 
-  // ── Bulk Lister internal signaling (before the unlock gate: BULK_ITEM_RESULT
-  //    comes from our own eBay content scripts mid-upload and must never be
-  //    swallowed or trigger the gate's dashboard-tab side effect) ──
-  if (request.action === 'BULK_ITEM_RESULT') {
-    sendResponse(handleBulkItemResult(request));
+  // ── Bulk Lister, before the unlock gate: the first three come from our own eBay
+  //    tab in the middle of an upload and must always get through ──
+  const bulk = {
+    BULK_BEFORE_DRAFT: 'beforeDraft',
+    BULK_DRAFT_CREATED: 'draftCreated',
+    BULK_ITEM_RESULT: 'itemResult',
+    GET_BULK_STATE: 'status'
+  }[request.action];
+  if (bulk) {
+    SSBulkRunner[bulk](request).then(sendResponse, () => sendResponse({ ok: false, success: false }));
     return true;
   }
 
-  if (request.action === 'GET_BULK_STATE') {
-    getBulkState().then(sendResponse);
+  // ── Must Sell checker, before the unlock gate: that one would open the dashboard.
+  //    The server lets only an admin switch it on ──
+  if (request.action === 'MUST_SELL_CHECKER') {
+    if (!isAdminSite(sender)) {
+      sendResponse({ success: false, error: 'Only the admin site can do this.' });
+      return false;
+    }
+    const act = request.on === true ? 'turnOn' : request.on === false ? 'turnOff' : 'status';
+    SSMustSellChecker[act]().then(sendResponse, () => sendResponse({ success: false, error: 'The checker could not answer. Please try again.' }));
     return true;
   }
 
@@ -854,43 +888,11 @@ function routeMessage(request, sender, sendResponse) {
       }
     })();
     return true;
-  } else if (request.action === "logSheet") {
-    if (typeof SyncUtils !== 'undefined') {
-      SyncUtils.logToSheet(request.payload);
-    }
-    return true;
   } else if (request.action === 'GET_PRODUCT_META') {
     sendResponse({ success: true, meta: { activeTab: sender.tab.id } });
     return true;
-  } else if (request.action === 'START_BULK_JOB') {
-    if (typeof startBulkJob === 'function') {
-      startBulkJob(request.payload).then(sendResponse);
-    }
-    return true;
-  } else if (request.action === 'PAUSE_BULK_JOB') {
-    if (typeof pauseBulkJob === 'function') {
-      pauseBulkJob().then(sendResponse);
-    } else {
-      sendResponse({ success: true });
-    }
-    return true;
-  } else if (request.action === 'RESUME_BULK_JOB') {
-    if (typeof startBulkJob === 'function') {
-      startBulkJob(request.payload || {}).then(sendResponse);
-    }
-    return true;
-  } else if (request.action === 'STOP_BULK_JOB') {
-    if (typeof stopBulkJob === 'function') {
-      stopBulkJob().then(sendResponse);
-    } else {
-      sendResponse({ success: true });
-    }
-    return true;
-  } else if (request.action === "LOG_TO_SHEET") {
-    if (typeof SyncUtils !== 'undefined') {
-      SyncUtils.logProductToSheet(request.payload);
-    }
-    sendResponse({ success: true });
+  } else if (request.action === 'BULK_WAKE') {
+    SSBulkRunner.wake(request).then(sendResponse, (e) => sendResponse({ success: false, error: e.message }));
     return true;
   } else if (request.action === "SYNC_LISTING") {
     // create-listing edge fn now atomically writes parent + listing_variations in one RPC call.
@@ -987,18 +989,6 @@ function routeMessage(request, sender, sendResponse) {
         sendResponse({ flagged: false, matches: [], checked: false, error: e?.message || 'check-vero failed' });
       }
     })();
-    return true;
-  } else if (request.action === "SAVE_TO_SHEET") {
-    const { title, sku, ebayPrice, amazonPrice, amazonUrl } = request.payload;
-    const date = new Date().toLocaleDateString("en-US");
-    const row = [date, title || "", sku || "", ebayPrice || "", amazonPrice || "", "", "", "", "", "", "", amazonUrl || ""];
-    if (typeof SyncUtils !== 'undefined') {
-      SyncUtils.getGoogleSheetUrl().then(endpoint => {
-        // null when the user has not configured their own export endpoint → skip (W2).
-        if (!endpoint) return;
-        fetch(endpoint, { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row }) });
-      });
-    }
     return true;
   } else if (request.action === "GENERATE_TITLE") {
     (async () => {

@@ -1,11 +1,11 @@
 // SuperDS ebay.ts port — vanilla JS, eBay item page scraper
 // Runs on: *.ebay.com/itm/* pages
-// Features: steal item specifics, read images/specs
+// Features: copy item specifics, read images/specs
 
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
-// ── Steal specifics from eBay item page (SuperDS B() function) ──────────────
-function stealItemSpecifics() {
+// ── Copy specifics from eBay item page (SuperDS B() function) ──────────────
+function copyItemSpecifics() {
   const result = {};
   const skip = ['condition', 'upc', 'mpn'];
   document.querySelectorAll('.ux-layout-section-evo__row').forEach(row => {
@@ -24,7 +24,7 @@ function stealItemSpecifics() {
 }
 
 // Alternate scrape: row-based labels (SuperDS secondary method)
-function stealSpecsAlt() {
+function copySpecsAlt() {
   const result = {};
   const skip = ['condition', 'upc', 'mpn'];
   document.querySelectorAll('div .ux-labels-values__labels:not(.col-6):not(.col-3)').forEach(labelEl => {
@@ -72,37 +72,37 @@ async function getProductImages() {
   return images;
 }
 
-// ── Inject "Steal Item Specifics" button (SuperDS v/w/g selectors) ──────────
-const STEAL_BTN_ID = 'ss-stealButton';
+// ── Inject "Copy item specifics" button (SuperDS v/w/g selectors) ──────────
+const COPY_BTN_ID = 'ss-copySpecificsButton';
 const BUY_BOX_SELECTOR = '.vim [data-testid="x-buybox-cta"]';
 
-function injectStealButton() {
-  if (document.getElementById(STEAL_BTN_ID)) return true;
+function injectCopyButton() {
+  if (document.getElementById(COPY_BTN_ID)) return true;
   const anchor = document.querySelector(BUY_BOX_SELECTOR);
   if (!anchor) return false;
   const a = document.createElement('a');
-  a.id = STEAL_BTN_ID;
+  a.id = COPY_BTN_ID;
   a.href = '#';
-  a.className = 'steal-item-specifics';
-  a.textContent = 'Steal Item Specifics';
+  a.className = 'copy-item-specifics';
+  a.textContent = 'Copy item specifics';
   a.style.cssText = 'display:block;margin-top:8px;font-weight:600;color:#3563d6;cursor:pointer;';
   anchor.parentNode.insertBefore(a, anchor.nextSibling);
   a.addEventListener('click', async e => {
     e.preventDefault();
-    let specs = stealItemSpecifics();
-    if (Object.keys(specs).length === 0) specs = stealSpecsAlt();
+    let specs = copyItemSpecifics();
+    if (Object.keys(specs).length === 0) specs = copySpecsAlt();
     if (Object.keys(specs).length === 0) { alert('No item specifics found on this page.'); return; }
     await chrome.storage.local.set({ item_specifics: { jsonItemSpecifics: specs } });
-    a.textContent = '✅ Stolen! Go to eBay listing form to paste.';
-    setTimeout(() => { a.textContent = 'Steal Item Specifics'; }, 3000);
+    a.textContent = '✅ Copied! Go to your eBay listing form to paste.';
+    setTimeout(() => { a.textContent = 'Copy item specifics'; }, 3000);
   });
   return true;
 }
 
 // ── One-shot injection: try immediately, watch with observer until the buybox appears ──
-if (!injectStealButton()) {
-  const _stealObs = new MutationObserver(function () {
-    if (injectStealButton()) _stealObs.disconnect();
+if (!injectCopyButton()) {
+  const _copyObs = new MutationObserver(function () {
+    if (injectCopyButton()) _copyObs.disconnect();
   });
-  _stealObs.observe(document.body, { childList: true, subtree: true });
+  _copyObs.observe(document.body, { childList: true, subtree: true });
 }

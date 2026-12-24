@@ -11,6 +11,7 @@ export default defineConfig({
       "@repo/types": path.resolve(__dirname, "../../packages/types/src"),
       "@repo/config": path.resolve(__dirname, "../../packages/config/src"),
       "@repo/utils": path.resolve(__dirname, "../../packages/utils/src"),
+      "@repo/marketplace-core": path.resolve(__dirname, "../../packages/marketplace-core/src"),
     },
   },
   esbuild: { jsx: "automatic" },

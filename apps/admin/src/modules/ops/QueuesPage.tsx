@@ -14,7 +14,7 @@ import { DataTable, type Column } from "@/core/ui/DataTable";
 import { StatusBadge } from "@/core/ui/StatusBadge";
 import { ConfirmDialog } from "@/core/ui/ConfirmDialog";
 import { useQueues, type QueueJob, type QueueSource } from "./queues/useQueues";
-import { useRetryJob, useCancelJob } from "./queues/queueActions";
+import { isManaged, useRetryJob, useCancelJob, type ManagedSource } from "./queues/queueActions";
 
 const SOURCES: { value: QueueSource | "all"; label: string }[] = [
   { value: "all", label: "All" },
@@ -33,7 +33,7 @@ const isTerminal = (s: string) =>
 export default function QueuesPage() {
   const [source, setSource] = useState<QueueSource | "all">("all");
   const [payload, setPayload] = useState<QueueJob | null>(null);
-  const [cancelling, setCancelling] = useState<QueueJob | null>(null);
+  const [cancelling, setCancelling] = useState<{ source: ManagedSource; id: string } | null>(null);
 
   const { data: jobs = [], isLoading, isError, refetch } = useQueues(source);
   const retry = useRetryJob();
@@ -69,13 +69,13 @@ export default function QueuesPage() {
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setPayload(j)} aria-label="View payload">
               <Eye className="h-4 w-4" />
             </Button>
-            {!isTerminal(j.status) && (
+            {isManaged(j.source) && !isTerminal(j.status) && (
               <>
                 <Button
                   variant="ghost"
                   size="icon"
                   className="h-8 w-8"
-                  onClick={() => retry.mutate({ source: j.source, id: j.id })}
+                  onClick={() => retry.mutate({ source: j.source as ManagedSource, id: j.id })}
                   aria-label="Retry"
                 >
                   <RotateCcw className="h-4 w-4" />
@@ -84,7 +84,7 @@ export default function QueuesPage() {
                   variant="ghost"
                   size="icon"
                   className="h-8 w-8 text-destructive hover:text-destructive"
-                  onClick={() => setCancelling(j)}
+                  onClick={() => setCancelling({ source: j.source as ManagedSource, id: j.id })}
                   aria-label="Cancel"
                 >
                   <XCircle className="h-4 w-4" />
