@@ -14,8 +14,6 @@ const StorageHelper = (() => {
     FIRST_INSTALL: 'firstInstall',
     USER_ROLE: 'userRole',
     LICENSE_KEY: 'licenseKey',
-    GOOGLE_SHEET_URL: 'googleSheetUrl',
-    GOOGLE_APPS_SCRIPT_URL: 'googleAppsScriptUrl',
     LISTED_COUNT: 'listedCount',
     AUTO_WATERMARK_ENABLED: 'autoWatermarkEnabled'
   };
@@ -137,39 +135,6 @@ const StorageHelper = (() => {
     }
   }
 
-  /**
-   * Validate Google Apps Script URL format
-   * @param {string} url - URL to validate
-   * @returns {Object} Validation result with isValid and error message
-   */
-  function validateGoogleScriptUrl(url) {
-    if (!url || typeof url !== 'string') {
-      return { isValid: false, error: 'URL is required' };
-    }
-
-    // Check if it's a valid HTTPS URL
-    try {
-      const urlObj = new URL(url);
-      if (urlObj.protocol !== 'https:') {
-        return { isValid: false, error: 'URL must use HTTPS' };
-      }
-    } catch (e) {
-      return { isValid: false, error: 'Invalid URL format' };
-    }
-
-    // Check if it matches Google Apps Script URL pattern
-    // Allow query parameters and trailing slashes
-    const googleScriptPattern = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec(\/|\?|$)/;
-    if (!googleScriptPattern.test(url)) {
-      return {
-        isValid: false,
-        error: 'URL must match pattern: https://script.google.com/macros/s/[SCRIPT_ID]/exec'
-      };
-    }
-
-    return { isValid: true, error: null };
-  }
-
   // Public API
   return {
     KEYS,
@@ -180,8 +145,7 @@ const StorageHelper = (() => {
     setSync,
     clearLocal,
     exportSettings,
-    importSettings,
-    validateGoogleScriptUrl
+    importSettings
   };
 })();
 

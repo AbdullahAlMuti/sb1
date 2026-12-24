@@ -52,4 +52,17 @@ export default [
       'no-console': 'off',
     },
   },
+  {
+    // Node globals that only the tests use.
+    files: ['tests/**/*.js'],
+    languageOptions: {
+      globals: {
+        setTimeout: 'readonly',
+        setInterval: 'readonly',
+        setImmediate: 'readonly',
+        structuredClone: 'readonly',
+        crypto: 'readonly',
+      },
+    },
+  },
 ];

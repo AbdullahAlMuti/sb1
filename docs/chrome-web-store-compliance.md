@@ -13,7 +13,7 @@ This document is based on the active eBay-only SellerSuit product scope and the 
 - Backend/dashboard: SellerSuit web/dashboard with Supabase backend and Edge Functions.
 - Payment system: Stripe.
 - AI features: Yes. AI title, description, and image-editing workflows are implemented through backend functions using configured AI providers.
-- Third-party services involved in current production scope: eBay, Amazon, Walmart, Google Apps Script when configured by the user, Supabase, Stripe, OpenAI and/or Lovable AI gateway, Resend or similar transactional email infrastructure, and optional website analytics providers.
+- Third-party services involved in current production scope: eBay, Amazon, Walmart, Google Apps Script when the user sets up Sheets export in the dashboard (not in the extension), Supabase, Stripe, OpenAI and/or Lovable AI gateway, Resend or similar transactional email infrastructure, and optional website analytics providers.
 - Support email: `support@sellersuit.com`
 - Developer/brand name: SellerSuit. Replace with the legal entity name before publication if different.
 
@@ -24,13 +24,13 @@ This document is based on the active eBay-only SellerSuit product scope and the 
 | Manifest V3 | PASS | `apps/extension/manifest.prod.json` uses `manifest_version: 3` and `background.service_worker`. | MV3 structure is present. |
 | Single purpose | PASS | Manifest description focuses on eBay listing workflows. | The extension purpose is narrow enough if the Chrome Web Store listing uses the same eBay listing workflow framing. |
 | Permissions | WARNING | `storage`, `scripting`, `tabs`, `alarms`, `sidePanel`, `unlimitedStorage` in `apps/extension/manifest.prod.json`. | Permissions are explainable. `tabs` and `unlimitedStorage` should be justified clearly in the permissions page and store submission. Review whether any `tabs` usage can be narrowed to `activeTab` later. |
-| Host permissions | WARNING | Production hosts include Amazon, Walmart, eBay, SellerSuit, Supabase, Google Apps Script, and image CDNs in `apps/extension/manifest.prod.json`. | Hosts map to the current workflow. Keep public copy limited to Amazon/Walmart/eBay unless more supplier hosts are added. |
+| Host permissions | WARNING | Production hosts include Amazon, Walmart, eBay, SellerSuit, Supabase, and image CDNs in `apps/extension/manifest.prod.json`. | Hosts map to the current workflow. Keep public copy limited to Amazon/Walmart/eBay unless more supplier hosts are added. |
 | Content scripts | PASS | Production manifest injects scripts on supported supplier, eBay, and SellerSuit domains. | Injection is tied to product capture, eBay workflow, order sync, and dashboard bridge behavior. |
 | Background/service worker | PASS | `build/background.bundle.js` is the MV3 service worker. | No persistent background page is declared. |
 | Storage usage | PASS | Extension code uses `chrome.storage.local`, `chrome.storage.session`, and some browser `localStorage`. | Policies now disclose local extension storage, auth/session state, product workflow state, images, queues, generated content, and diagnostics. |
 | Cookies permission | PASS | No `cookies` Chrome permission in production manifest. | Cookie policy still covers website/session technologies and browser storage. |
 | Tabs/activeTab/scripting | WARNING | `tabs` and `scripting` are requested. | Disclose why tab coordination and page scripting are required. Consider future narrowing if implementation allows. |
-| Remote API calls | PASS | Extension calls SellerSuit Supabase Edge Functions and optional Google Apps Script. | Disclosed in Privacy, Permissions, Cookie, and Third-Party pages. |
+| Remote API calls | PASS | Extension calls SellerSuit Supabase Edge Functions only. | Disclosed in Privacy, Permissions, Cookie, and Third-Party pages. |
 | Remote hosted code | PASS | No production manifest entry loads remote JavaScript. | Keep extension code bundled/local. Remote API calls are allowed; remote code execution is not. |
 | Dynamic JavaScript execution | PASS with caveat | `new Function` appears in tests only. | Do not introduce runtime `eval` or remote script execution in extension files. |
 | AI/API providers | PASS | AI functions use OpenAI/Lovable gateway backend paths. | AI policy now discloses submitted content, review requirement, third-party processing, and retention. |
@@ -64,6 +64,8 @@ Routes are wired in `apps/marketing/src/App.tsx`. Footer legal links are wired i
 
 ## 3. Chrome Web Store Developer Dashboard Privacy Answers
 
+> Older answers from June 2026. For the form, use `apps/extension/CHROME_STORE_DATA_SAFETY.md`.
+
 Use these recommended answers after the updated legal pages are deployed.
 
 | Dashboard Question | Recommended Answer | Reasoning |
@@ -95,7 +97,7 @@ Use these recommended answers after the updated legal pages are deployed.
    - Expected result: CTAs point to the real published extension listing.
 
 3. Keep Chrome Web Store listing copy narrow.
-   - Use: "Create eBay listings from supported Amazon and Walmart product pages."
+   - Use: "Create eBay listings from supported Amazon, Walmart and AliExpress product pages."
    - Avoid: unsupported supplier claims, guaranteed profits, guaranteed marketplace results, or official partnership language.
 
 4. Justify `tabs`, `scripting`, and `unlimitedStorage` in the Store submission.

@@ -22,7 +22,8 @@ test('an eBay order page is saved and its tab stays open', async () => {
   const window = {
     location: { search: '?orderid=11-22' },
     close: () => { closed = true; },
-    SSOrderSyncControl: { note: (text) => notes.push(text) },
+    SSOrderSyncControl: { note: (text) => notes.push(text), orderPage() {} },
+    SSOrderSyncView: { orderChoice: () => 'yes' },
   };
   vm.runInNewContext(read('content_scripts/ebay_order_detail_scraper.js'), {
     window,
@@ -33,7 +34,10 @@ test('an eBay order page is saved and its tab stays open', async () => {
       querySelectorAll: () => [],
     },
     MutationObserver: class { observe() {} disconnect() {} },
-    chrome: { runtime: { sendMessage: (message, reply) => { sent.push(message); reply({ ok: true }); } } },
+    chrome: {
+      runtime: { sendMessage: (message, reply) => { sent.push(message); reply({ ok: true }); } },
+      storage: { local: { get: async () => ({}) }, onChanged: { addListener() {} } },
+    },
     URLSearchParams, console: { log() {} },
     setTimeout: (fn) => setImmediate(fn),
   });
@@ -118,5 +122,17 @@ test('the privacy policies describe order reading as it really works', () => {
     assert.doesNotMatch(text, /only when you trigger/i, file);
     assert.match(text, /schedule you (?:save|saved|set)/i, file);
     assert.match(text, /open an eBay order page/i, file);
+  }
+});
+
+test('no Google export: no permission asked, no code that could send a listing there', () => {
+  for (const manifest of ['manifest.json', 'manifest.dev.json', 'manifest.prod.json']) {
+    assert.ok(!read(manifest).includes('google.com'), manifest);
+  }
+  const files = ['background/message-router.js', 'common/sync-utils.js', 'common/storage.js', 'common/constants.js',
+    'common/config.js', 'common/config.dev.js', 'common/config.prod.js',
+    'content_scripts/amazon_injector.js', 'content_scripts/walmart_injector.js'];
+  for (const file of files) {
+    assert.doesNotMatch(read(file), /googleAppsScriptUrl|googleSheetUrl|script\\?\.google|hyperagent|SAVE_TO_SHEET|LOG_TO_SHEET|logSheet/, file);
   }
 });

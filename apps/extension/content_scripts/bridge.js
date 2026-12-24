@@ -191,11 +191,13 @@
     window.addEventListener('message', (event) => {
         if (event.source !== window) return;
 
+        // The dashboard lives on app.sellersuit.com. The store build removes the local lines.
         const allowedOrigins = [
-            'https://sellersuit.com', 
-            'https://www.sellersuit.com', 
-            'http://localhost:3000', 
-            'http://localhost:3001'
+            'https://app.sellersuit.com',
+            'https://sellersuit.com',
+            'https://www.sellersuit.com',
+            'http://localhost:3000',
+            'http://localhost:3001',
         ];
         if (!allowedOrigins.includes(event.origin)) {
             return;

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SellerSuit",
-  "version": "1.5.0",
-  "description": "SellerSuit helps eBay sellers create listings faster by importing product data from supported marketplaces (Amazon, Walmart, AliExpress) and syncing their eBay orders for order management.",
+  "version": "1.6.0",
+  "description": "Create eBay listings from Amazon, Walmart and AliExpress product pages, and see your eBay orders in one dashboard.",
   "homepage_url": "https://sellersuit.com",
   "permissions": [
     "storage",
@@ -35,7 +35,6 @@
     "https://*.walmart.com/*",
     "https://www.walmart.ca/*",
     "https://*.walmart.ca/*",
-    "https://script.google.com/*",
     "https://sellersuit.com/*",
     "https://*.sellersuit.com/*",
     "https://ojxzssooylmydystjvdo.supabase.co/*",

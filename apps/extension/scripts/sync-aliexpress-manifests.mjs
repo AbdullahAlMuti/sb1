@@ -88,7 +88,10 @@ window.SSAliExpressDomains = {
   imageHosts: ${arrayLiteral(registry.imageHosts)},
 };
 `;
-  if (!checkOnly) fs.writeFileSync(REGISTRY_JS, contents);
+  // Leave an unchanged file alone, so verify:prod does not take it for new code.
+  if (!checkOnly && !(fs.existsSync(REGISTRY_JS) && fs.readFileSync(REGISTRY_JS, 'utf8') === contents)) {
+    fs.writeFileSync(REGISTRY_JS, contents);
+  }
   return contents;
 }
 

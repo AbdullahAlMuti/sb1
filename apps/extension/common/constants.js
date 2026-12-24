@@ -25,8 +25,6 @@ const ExtensionConstants = (() => {
     LEGACY_BACKUP_V1: 'legacyExtensionStorageBackup_v1',
 
     // Settings
-    GOOGLE_SHEET_URL: 'googleSheetUrl',
-    GOOGLE_APPS_SCRIPT_URL: 'googleAppsScriptUrl',
     GEMINI_API_KEY: 'geminiApiKey',
     REPLICATE_API_KEY: 'replicateApiKey',
 

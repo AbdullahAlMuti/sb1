@@ -13,6 +13,7 @@
 
   const ALARM = 'ebay-order-sync';
   const STATE_KEY = 'orderSync';
+  const ORDER_PAGES_KEY = 'orderPages'; // the seller's answer: may an order they open be saved?
   const PROGRESS_KEY = 'orderSyncProgress';
   // The run this browser has open on the server. It outlives the worker, so a run that
   // Chrome cut off can be ended instead of blocking the account.
@@ -393,6 +394,19 @@
     };
   }
 
+  async function saveOrderPages(on) {
+    const state = await readState();
+    if (!state?.userId) throw fail('signed_out');
+    await chrome.storage.local.set({ [ORDER_PAGES_KEY]: { userId: state.userId, on, at: Date.now() } });
+  }
+
+  /** The last check before an opened order leaves this computer. */
+  async function orderPagesAllowed() {
+    const state = await readState();
+    const answer = (await chrome.storage.local.get(ORDER_PAGES_KEY))[ORDER_PAGES_KEY];
+    return !!state?.userId && answer?.userId === state.userId && answer.on === true;
+  }
+
   async function signOut() {
     session++;
     // Give the account back now, while this browser still has its sign-in.
@@ -403,5 +417,5 @@
     await chrome.alarms.clear(ALARM);
   }
 
-  root.SSOrderSync = { ALARM, sync, refresh, saveSchedule, seen, ensurePlan, restore, status, signOut, ensureSignedIn };
+  root.SSOrderSync = { ALARM, sync, refresh, saveSchedule, seen, ensurePlan, restore, status, saveOrderPages, orderPagesAllowed, signOut, ensureSignedIn };
 })(typeof window !== 'undefined' ? window : self);

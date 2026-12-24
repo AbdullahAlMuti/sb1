@@ -1,5 +1,6 @@
 // eBay Order Detail Scraper - Robust V3
-// Automatically scrapes detailed order information and sends to dashboard
+// Saves the amounts and earnings of an order the seller opens, only after they agreed.
+// The question itself is in the SellerSuit button on this page (order_sync_control.js).
 
 (function () {
     'use strict';
@@ -137,13 +138,20 @@
         });
     }
 
+    const CHOICE_KEYS = ['orderSync', 'orderPages'];
+    const mayRead = async () =>
+        window.SSOrderSyncView?.orderChoice(await chrome.storage.local.get(CHOICE_KEYS)) === 'yes';
+
+    let isWaiting = false; // an order is open, but the seller has not agreed
     let isRunning = false;
     async function init() {
         if (isRunning) return;
         isRunning = true;
 
         const isOrderPage = (location.pathname.includes('/ord') || location.pathname.includes('/sh/ord')) && location.search.includes('orderid=');
-        if (!isOrderPage) { isRunning = false; return; }
+        window.SSOrderSyncControl?.orderPage(isOrderPage);
+        isWaiting = isOrderPage && !(await mayRead());
+        if (!isOrderPage || isWaiting) { isRunning = false; return; }
 
         log('Initializing Scraper for Order Details...');
 
@@ -173,6 +181,10 @@
     // Run on load
     if (document.readyState === 'complete') init();
     else window.addEventListener('load', init);
+
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (isWaiting && area === 'local' && CHOICE_KEYS.some((key) => key in changes)) init();
+    });
 
     // Watch for internal eBay navigation (SPA) using MutationObserver
     let lastUrl = location.href;

@@ -10,7 +10,7 @@
   if (window.top !== window || window.SSOrderSyncControl) return;
 
   const View = window.SSOrderSyncView;
-  const KEYS = ['orderSync', 'orderSyncProgress', 'orderSyncControl'];
+  const KEYS = ['orderSync', 'orderSyncProgress', 'orderSyncControl', 'orderPages'];
   const SIZE = 44;
   const DRAG_FROM = 5;
   const HOURS = [1, 2, 3, 4, 6, 8, 12, 24];
@@ -65,6 +65,7 @@
     .muted { color: #475569; }
     .lines { margin: 2px 0 12px; }
     .part { border-top: 1px solid #e2e8f0; margin-top: 12px; padding-top: 8px; }
+    .order:not([hidden]) + .lines { border-top: 1px solid #e2e8f0; margin-top: 14px; padding-top: 10px; }
     .icon { display: grid; place-items: center; width: 28px; height: 28px; margin-right: -6px; padding: 0; border: 0; border-radius: 6px; background: none; color: #475569; }
     .icon:hover, .plain:hover { background: #f1f5f9; }
     .icon svg { width: 16px; height: 16px; }
@@ -140,6 +141,8 @@
   let isOpen = false;
   let error = '';
   let saving = false;
+  let loaded = false; // until then we do not know if the seller hid the button
+  let orderOpen = false; // this page shows one order
   let draft = null; // the seller's unsaved schedule choices
   let ui = null;
 
@@ -195,6 +198,10 @@
     const schedule = el('div', { className: 'part' },
       el('div', { className: 'row' }, el('label', { for: 'auto' }, 'Automatic sync'), auto),
       everyRow, times, consent, save, next);
+    const orderText = el('p', { className: 'consent muted' });
+    const agree = el('button', { type: 'button', className: 'main' }, 'Agree and save');
+    const refuse = el('button', { type: 'button', className: 'second' });
+    const order = el('div', { className: 'part order' }, el('h2', {}, 'Orders you open'), orderText, agree, refuse);
     const orders = el('button', { type: 'button', className: 'plain' }, 'View orders in SellerSuit');
     const swap = el('button', { type: 'button', className: 'plain' });
     const later = el('button', { type: 'button', className: 'plain' }, 'Hide until tomorrow');
@@ -204,7 +211,7 @@
         el('p', { className: 'muted consent' }, 'Hiding the button does not stop automatic sync. You can show it again from the SellerSuit side panel.')));
     const panel = el('div', { className: 'panel', role: 'dialog', 'aria-labelledby': 'title', hidden: true },
       el('div', { className: 'row' }, el('h2', { id: 'title' }, 'Order sync'), close),
-      lines, sync, fix, problem, schedule,
+      order, lines, sync, fix, problem, schedule,
       el('div', { className: 'part' }, orders, options));
     const box = el('div', { className: 'root' }, tab, panel);
     shadow.append(box);
@@ -212,6 +219,8 @@
     on(close, 'click', () => setOpen(false, true));
     on(sync, 'click', syncNow);
     on(fix, 'click', () => ask('open', { page: fix.dataset.open }));
+    on(agree, 'click', () => saveOrderChoice(true));
+    on(refuse, 'click', () => saveOrderChoice(false));
     on(orders, 'click', () => ask('open', { page: 'orders' }));
     on(swap, 'click', () => savePrefs({ side: prefs.side === 'left' ? 'right' : 'left' }));
     on(later, 'click', () => savePrefs({ hideUntil: View.tomorrow(Date.now()) }));
@@ -231,7 +240,7 @@
     on(save, 'click', saveSchedule);
     makeMovable(tab, box);
 
-    ui = { host, box, tab, label, panel, lines, sync, fix, auto, every, everyRow, times, consent, save, next, problem, schedule, swap };
+    ui = { host, box, tab, label, panel, lines, sync, fix, auto, every, everyRow, times, consent, save, next, problem, schedule, swap, order, orderText, agree, refuse };
     tab.append(label);
     document.documentElement.append(host);
   }
@@ -273,7 +282,8 @@
     }
     if (!ui) build();
     const progress = data.orderSyncProgress || null;
-    const v = View.view({ state: data.orderSync || null, progress, flash }, now);
+    const choice = orderOpen ? View.orderChoice(data) : null;
+    const v = View.view({ state: data.orderSync || null, progress, flash, askOrder: choice === 'ask' }, now);
 
     ui.box.className = `root ${prefs.side} ${isOpen ? 'open' : ''}`;
     const away = ui.tab.classList.contains('away');
@@ -308,6 +318,16 @@
       ui.problem.textContent = error;
       ui.problem.hidden = !error;
 
+      ui.order.hidden = !choice;
+      ui.orderText.textContent = choice === 'yes'
+        ? 'SellerSuit saves the orders you open on eBay to your account.'
+        : 'When you open an order on eBay, SellerSuit can read its number, dates, photo, SKU, quantity, amounts, earnings and transaction ID, '
+          + 'and save them to your SellerSuit account. This keeps your profit correct. Nothing is read or saved until you agree.';
+      ui.agree.hidden = choice === 'yes';
+      ui.refuse.hidden = choice === 'no';
+      ui.refuse.textContent = choice === 'yes' ? 'Stop saving' : 'No, thanks';
+      ui.agree.disabled = ui.refuse.disabled = saving;
+
       const d = draft || fromSaved();
       const change = View.changedSchedule(d, saved());
       const starting = d.on && !saved()?.enabled;
@@ -320,7 +340,8 @@
       ui.consent.hidden = !starting;
       ui.save.hidden = !change || !d.on;
       ui.save.disabled = saving;
-      ui.sync.classList.toggle('calm', !ui.save.hidden); // one main button at a time
+      ui.sync.classList.toggle('calm', !ui.save.hidden || choice === 'ask'); // one main button at a time
+      ui.agree.classList.toggle('calm', choice !== 'ask');
       ui.save.textContent = saving ? 'Saving…' : starting ? 'Agree and turn on' : 'Save';
       ui.next.textContent = v.next || '';
       ui.next.hidden = !v.next || (!!change && d.on);
@@ -359,7 +380,8 @@
       ask('seen'); // counted as seen once the seller has had it on screen
     }
     render();
-    if (open) (ui.sync.hidden ? ui.panel.querySelector('button') : ui.sync).focus({ preventScroll: true });
+    const first = orderOpen && View.orderChoice(data) === 'ask' ? ui.agree : ui.sync.hidden ? ui.panel.querySelector('button') : ui.sync;
+    if (open) first.focus({ preventScroll: true });
     else if (focusBack) ui.tab.focus({ preventScroll: true });
   }
 
@@ -391,6 +413,18 @@
       if (schedule.mode === 'off') draft = null; // it is still on: say so
     }
     if (ui) { drawTimes(); render(); }
+  }
+
+  async function saveOrderChoice(yes) {
+    if (saving) return;
+    saving = true;
+    error = '';
+    render();
+    const res = await ask('orderPages', { on: yes });
+    saving = false;
+    if (res.ok) Object.assign(data, await chrome.storage.local.get(KEYS));
+    else error = res.error;
+    render();
   }
 
   function makeMovable(tab, box) {
@@ -475,11 +509,15 @@
   });
 
   // The order page's own saver uses this instead of putting a second box on the page.
-  window.SSOrderSyncControl = { note: (text, look = 'done') => showFlash({ look, text }) };
+  window.SSOrderSyncControl = {
+    note: (text, look = 'done') => showFlash({ look, text }),
+    orderPage: (open) => { orderOpen = open; if (loaded) render(); },
+  };
 
   chrome.storage.local.get(KEYS).then((stored) => {
     data = stored;
     prefs = { ...prefs, ...stored.orderSyncControl };
+    loaded = true;
     render();
     if (data.orderSyncProgress) ask('status');
   }).catch(() => {});

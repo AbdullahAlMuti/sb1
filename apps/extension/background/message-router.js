@@ -23,8 +23,7 @@ const WRITE_ACTIONS = new Set([
   "START_OPTILIST", "SYNC_LISTING", "LISTING_PUBLISHED", "import_ebay",
   "sync_ebay_orders", "trigger_ebay_sync",
   "SS_AI_GENERATE", "GENERATE_TITLE", "GENERATE_AI_TITLES", "GENERATE_DESCRIPTION",
-  "AI_REMOVE_BG", "SAVE_TO_SHEET", "LOG_TO_SHEET", "logSheet",
-  "BULK_WAKE"
+  "AI_REMOVE_BG", "BULK_WAKE"
 ]);
 
 function cleanPrice(price) {
@@ -493,6 +492,10 @@ function routeMessage(request, sender, sendResponse) {
         sendResponse({ ok: false, error: 'Invalid order' });
         return;
       }
+      if (!(await SSOrderSync.orderPagesAllowed())) {
+        sendResponse({ ok: false, error: 'The seller has not agreed to save opened orders.' });
+        return;
+      }
       const res = await AuthHelper.callEdgeFunction('sync-ebay-orders', request.payload);
       const ok = !res.error && !res.data?.failed;
       sendResponse({ ok, error: ok ? null : res.error || 'The order could not be saved.' });
@@ -515,6 +518,7 @@ function routeMessage(request, sender, sendResponse) {
         }
         if (request.cmd === 'save') await SSOrderSync.saveSchedule(request.schedule);
         else if (request.cmd === 'seen') await SSOrderSync.seen();
+        else if (request.cmd === 'orderPages') await SSOrderSync.saveOrderPages(request.on === true);
         else if (request.cmd === 'open') await openOrderSyncPage(request.page);
         else if (request.cmd === 'status') await SSOrderSync.ensurePlan();
         else throw new Error('Unknown command');
@@ -855,22 +859,11 @@ function routeMessage(request, sender, sendResponse) {
       }
     })();
     return true;
-  } else if (request.action === "logSheet") {
-    if (typeof SyncUtils !== 'undefined') {
-      SyncUtils.logToSheet(request.payload);
-    }
-    return true;
   } else if (request.action === 'GET_PRODUCT_META') {
     sendResponse({ success: true, meta: { activeTab: sender.tab.id } });
     return true;
   } else if (request.action === 'BULK_WAKE') {
     SSBulkRunner.wake(request).then(sendResponse, (e) => sendResponse({ success: false, error: e.message }));
-    return true;
-  } else if (request.action === "LOG_TO_SHEET") {
-    if (typeof SyncUtils !== 'undefined') {
-      SyncUtils.logProductToSheet(request.payload);
-    }
-    sendResponse({ success: true });
     return true;
   } else if (request.action === "SYNC_LISTING") {
     // create-listing edge fn now atomically writes parent + listing_variations in one RPC call.
@@ -967,18 +960,6 @@ function routeMessage(request, sender, sendResponse) {
         sendResponse({ flagged: false, matches: [], checked: false, error: e?.message || 'check-vero failed' });
       }
     })();
-    return true;
-  } else if (request.action === "SAVE_TO_SHEET") {
-    const { title, sku, ebayPrice, amazonPrice, amazonUrl } = request.payload;
-    const date = new Date().toLocaleDateString("en-US");
-    const row = [date, title || "", sku || "", ebayPrice || "", amazonPrice || "", "", "", "", "", "", "", amazonUrl || ""];
-    if (typeof SyncUtils !== 'undefined') {
-      SyncUtils.getGoogleSheetUrl().then(endpoint => {
-        // null when the user has not configured their own export endpoint → skip (W2).
-        if (!endpoint) return;
-        fetch(endpoint, { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ row }) });
-      });
-    }
     return true;
   } else if (request.action === "GENERATE_TITLE") {
     (async () => {

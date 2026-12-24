@@ -86,18 +86,11 @@ copyDir(SRC_DIR, DIST_DIR);
 fs.copyFileSync(path.join(SRC_DIR, 'manifest.prod.json'), path.join(DIST_DIR, 'manifest.json'));
 fs.copyFileSync(path.join(SRC_DIR, 'common', 'config.prod.js'), path.join(DIST_DIR, 'common', 'config.js'));
 
-// 4. Rewrite the dashboard bridge origin allowlist for production. The source
-// bridge intentionally keeps localhost for daily development; the Chrome Store
-// artifact must physically exclude local-only URLs.
+// 4. Take the localhost lines out of the dashboard bridge's address list. The rest of the
+// list comes from the source file, so the store build cannot drop a real dashboard address.
 const bridgePath = path.join(DIST_DIR, 'content_scripts', 'bridge.js');
 let bridgeContents = fs.readFileSync(bridgePath, 'utf8');
-bridgeContents = bridgeContents.replace(
-  /const allowedOrigins = \[[\s\S]*?\];/,
-  `const allowedOrigins = [
-            'https://sellersuit.com',
-            'https://www.sellersuit.com'
-        ];`
-);
+bridgeContents = bridgeContents.replace(/^[ \t]*'http:\/\/localhost:\d+',?[ \t]*\r?\n/gm, '');
 fs.writeFileSync(bridgePath, bridgeContents);
 
 // 4b. Strip the dev-only localhost sender trust from the message router.

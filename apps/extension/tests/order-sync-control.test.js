@@ -9,7 +9,7 @@ import { makeWindow, loadInto } from './helpers/load-global.js';
 const win = makeWindow();
 loadInto(win, 'background/order-sync-core.js');
 loadInto(win, 'content_scripts/order_sync_view.js');
-const { view, ending, isHidden, tomorrow, changedSchedule, when, ago } = win.SSOrderSyncView;
+const { view, ending, isHidden, tomorrow, changedSchedule, orderChoice, when, ago } = win.SSOrderSyncView;
 const NOW = new Date(2026, 11, 22, 10, 0).getTime();
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -60,6 +60,29 @@ describe('the button in each state', () => {
   });
 });
 
+describe('asking before an opened order is saved', () => {
+  test('the button asks until the seller answers', () => {
+    assert.deepEqual([see({}, { askOrder: true }).look, see({}, { askOrder: true }).text], ['idle', 'Save this order?']);
+    assert.equal(see({}, { askOrder: false }).text, '');
+  });
+  test('a sign-in or a running sync comes first', () => {
+    assert.match(see({ lastCode: 'ebay_signed_out' }, { askOrder: true }).text, /^Sign in/);
+    assert.match(see({}, { askOrder: true, progress: { step: 'report', manual: true } }).text, /^Syncing/);
+  });
+  test('the answer belongs to one SellerSuit account', () => {
+    const orderSync = { userId: 'a' };
+    assert.equal(orderChoice({ orderSync }), 'ask');
+    assert.equal(orderChoice({ orderSync, orderPages: { userId: 'a', on: true } }), 'yes');
+    assert.equal(orderChoice({ orderSync, orderPages: { userId: 'a', on: false } }), 'no');
+    assert.equal(orderChoice({ orderSync, orderPages: { userId: 'b', on: true } }), 'ask');
+    assert.equal(orderChoice({ orderPages: { userId: 'a', on: true } }), null);
+  });
+  test('before the first sync the panel says what Sync now saves', () => {
+    assert.match(see({ lastSuccessAt: null, lastResult: null }).lines.join(' '), /90 days.*buyer names, usernames and shipping addresses/);
+    assert.doesNotMatch(see({}).lines.join(' '), /buyer names/);
+  });
+});
+
 describe('the few words when a sync ends', () => {
   test('new orders are always told, nothing new only after Sync now', () => {
     assert.equal(ending({ status: 'synced', added: 1 }).text, '1 new order');
@@ -104,6 +127,8 @@ describe('choices', () => {
 describe('who may use it', () => {
   let listener;
   const did = [];
+  const calls = [];
+  let allowed = false;
   const opened = [];
   win.chrome = {
     runtime: { id: 'me', onMessage: { addListener: (fn) => { listener = fn; } } },
@@ -113,7 +138,10 @@ describe('who may use it', () => {
   const g = globalThis;
   g.getUrls = () => ({ WEB_APP_BASE: 'https://sellersuit.com' });
   g.getApiKeys = () => ({});
-  g.AuthHelper = { isUnlocked: () => false, verifyAuthStatus: async () => false };
+  g.AuthHelper = {
+    isUnlocked: () => false, verifyAuthStatus: async () => false,
+    callEdgeFunction: async (name) => { calls.push(name); return { data: {} }; },
+  };
   g.SSEbayReport = { SELLER_HUB: 'https://www.ebay.com/sh/ord' };
   g.SSOrderSyncCore = win.SSOrderSyncCore;
   g.SSOrderSync = {
@@ -121,6 +149,8 @@ describe('who may use it', () => {
     saveSchedule: async (s) => { did.push(['save', s]); },
     ensurePlan: async () => { did.push(['status']); },
     seen: async () => { did.push(['seen']); },
+    saveOrderPages: async (on) => { did.push(['orderPages', on]); },
+    orderPagesAllowed: async () => allowed,
   };
   loadInto(win, 'background/message-router.js');
   const send = (msg, sender) => new Promise((done) => listener({ action: 'ORDER_SYNC_CONTROL', ...msg }, sender, done));
@@ -143,6 +173,21 @@ describe('who may use it', () => {
     await send({ cmd: 'status' }, hub);
     assert.deepEqual(did, [['sync', { manual: true }], ['save', { mode: 'off' }], ['seen'], ['status']]);
     assert.equal((await send({ cmd: 'signOut' }, hub)).ok, false);
+  });
+  test('only a clear yes counts as an answer', async () => {
+    did.length = 0;
+    await send({ cmd: 'orderPages', on: true }, hub);
+    await send({ cmd: 'orderPages', on: 'yes' }, hub);
+    await send({ cmd: 'orderPages' }, hub);
+    assert.deepEqual(did, [['orderPages', true], ['orderPages', false], ['orderPages', false]]);
+  });
+  test('an opened order goes to the server only while the seller agrees', async () => {
+    const order = { action: 'sync_ebay_orders', payload: { orders: [{ ebay_order_id: '1' }] } };
+    assert.equal((await send(order, hub)).ok, false);
+    assert.deepEqual(calls, []);
+    allowed = true;
+    assert.equal((await send(order, hub)).ok, true);
+    assert.deepEqual(calls, ['sync-ebay-orders']);
   });
   test('the page can name a place, never give an address', async () => {
     await send({ cmd: 'open', page: 'orders' }, hub);

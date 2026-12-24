@@ -1582,6 +1582,17 @@ async function _checkOpen(product) {
   if (reason) throw new Error(reason);
 }
 
+/** Tells the Bulk Lister's worker how far this upload is, and returns its answer. */
+function _tellBulkWorker(product, message) {
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage({ ...message, uploadSessionId: product.__ssBulkSessionId }, (resp) => {
+        resolve(chrome.runtime.lastError ? null : resp || null);
+      });
+    } catch (_) { resolve(null); }
+  });
+}
+
 window.SellerSuitUploader = {
   _runSafetyChecks,
   _checkOpen,
@@ -1677,6 +1688,12 @@ window.SellerSuitUploader = {
     if (!categoryId) categoryId = categories[0].value;
     console.log('[SS Uploader] Category ID:', categoryId);
 
+    // Bulk: the server must know before eBay does. Without a clear yes nothing is sent,
+    // so a computer that lost its turn can never create a second draft.
+    if (product.bulkMode && (await _tellBulkWorker(product, { action: 'BULK_BEFORE_DRAFT' }))?.ok !== true) {
+      throw new Error('Bulk item stopped before eBay was contacted.');
+    }
+
     // 2. Create listing draft (fetches eBay's listing page, parses inline JS)
     console.log('[SS Uploader] Creating listing draft...');
     const [listingData, appData, parsedCsrf] = await api.createListing(adapted.prod_title, categoryId);
@@ -1685,6 +1702,7 @@ window.SellerSuitUploader = {
     const { draftId, draftCsrfValue, epsData, listingModel, aspectNames } =
       api.extractListingDraft(listingData, appData, parsedCsrf);
     console.log('[SS Uploader] Draft ID:', draftId, '— uploading images + fields...');
+    if (product.bulkMode) await _tellBulkWorker(product, { action: 'BULK_DRAFT_CREATED', draftId });
 
     // Verification log — the final mapped fields immediately before they are
     // sent to eBay. Makes title/description/price/SKU observable per upload so

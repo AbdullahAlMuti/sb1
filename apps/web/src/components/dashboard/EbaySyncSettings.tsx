@@ -221,16 +221,17 @@ export function EbaySyncSettings() {
           ))}
         </RadioGroup>
 
-        {mode !== 'off' && (
-          <div className="space-y-1.5 text-sm leading-5 text-muted-foreground">
-            <p>
-              When a sync is due, the extension uses your eBay sign-in to download your orders from the last 90 days and
-              saves them to your SellerSuit account. This includes buyer names, usernames and shipping addresses. An eBay
-              or SellerSuit tab may open in the background for a few seconds.
-            </p>
+        <div className="space-y-1.5 text-sm leading-5 text-muted-foreground">
+          <p>
+            When {mode === 'off' ? 'you press Sync now' : 'a sync is due'}, the extension uses your eBay sign-in to
+            download your orders from the last 90 days and saves them to your SellerSuit account. This includes buyer
+            names, usernames and shipping addresses. An eBay or SellerSuit tab may open in the background for a few
+            seconds.
+          </p>
+          {mode !== 'off' && (
             <p>Chrome has to be open. If it is closed at sync time, orders sync the next time you open it.</p>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       <div className="flex justify-end">

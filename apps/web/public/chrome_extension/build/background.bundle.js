@@ -15,7 +15,6 @@
 				WEB_APP_BASE: WEB_APP_DOMAIN,
 				WEB_APP_AUTH: `${WEB_APP_DOMAIN}/auth`,
 				WEB_APP_DASHBOARD: `${WEB_APP_DOMAIN}/dashboard`,
-				DEFAULT_GOOGLE_SHEET: "",
 				LOCAL_BACKEND: WEB_APP_DOMAIN,
 				AI_REMOVE_BG: `${WEB_APP_DOMAIN}/v1/ai/remove-bg`
 			});
@@ -123,8 +122,6 @@
 				EXTENSION_BOOTSTRAP_CACHE: "extensionBootstrapCache",
 				EXTENSION_INSTALL_ID: "extensionInstallId",
 				LEGACY_BACKUP_V1: "legacyExtensionStorageBackup_v1",
-				GOOGLE_SHEET_URL: "googleSheetUrl",
-				GOOGLE_APPS_SCRIPT_URL: "googleAppsScriptUrl",
 				GEMINI_API_KEY: "geminiApiKey",
 				REPLICATE_API_KEY: "replicateApiKey",
 				THEME: "snipeEditorTheme",
@@ -1680,95 +1677,6 @@
 				});
 				return Array.from(aggregatedOrdersMap.values());
 			}
-			function isValidGoogleScriptUrl(url) {
-				return typeof url === "string" && (/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec(?:\?.*)?$/.test(url) || /^https:\/\/hyperagent\.com\/api\/webhooks\/[A-Za-z0-9_-]+\/receive(?:\?.*)?$/.test(url));
-			}
-			async function getGoogleSheetUrl() {
-				const read = async () => {
-					const result = await chrome.storage.local.get(["googleAppsScriptUrl", "googleSheetUrl"]);
-					const url = result["googleAppsScriptUrl"] || result["googleSheetUrl"] || null;
-					if (!isValidGoogleScriptUrl(url)) {
-						syncLog("info", "Sheet export skipped: user must configure an export endpoint in Settings");
-						return null;
-					}
-					return url;
-				};
-				if (typeof PerformanceUtils !== "undefined") return PerformanceUtils.withCache("googleSheetUrl", read, 300 * 1e3);
-				return read();
-			}
-			function todayISO() {
-				const d = /* @__PURE__ */ new Date();
-				const pad = (n) => String(n).padStart(2, "0");
-				return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-			}
-			async function logToSheetMinimal({ title, sku, ebayPrice, supplierPrice, supplierUrl }) {
-				try {
-					const payload = {
-						date: todayISO(),
-						title,
-						sku,
-						ebay_price: ebayPrice !== void 0 && ebayPrice !== null ? String(ebayPrice) : "",
-						supplier_price: supplierPrice !== void 0 && supplierPrice !== null ? String(supplierPrice) : "",
-						supplier: supplierUrl !== void 0 && supplierUrl !== null ? String(supplierUrl) : ""
-					};
-					const endpoint = await getGoogleSheetUrl();
-					if (!endpoint) return;
-					const controller = new AbortController();
-					const timeoutId = setTimeout(() => controller.abort(), 3e4);
-					try {
-						const res = await fetch(endpoint, {
-							method: "POST",
-							headers: { "Content-Type": "application/json" },
-							body: JSON.stringify(payload),
-							signal: controller.signal
-						});
-						clearTimeout(timeoutId);
-						if (!res.ok) {
-							const errorText = await res.text();
-							throw new Error(`Google Sheets request failed: ${res.status} ${res.statusText} - ${errorText}`);
-						}
-					} catch (fetchError) {
-						clearTimeout(timeoutId);
-						throw fetchError;
-					}
-				} catch (err) {
-					console.error("❌ ERROR IN logToSheetMinimal()", err);
-					throw err;
-				}
-			}
-			async function logToSheet(data) {
-				try {
-					const endpoint = await getGoogleSheetUrl();
-					if (!endpoint) return;
-					await fetch(endpoint, {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify(data)
-					});
-					if (typeof ExtensionConfig !== "undefined" && ExtensionConfig.FEATURES.DEBUG_MODE) console.log("✅ Logged to sheet (data hidden in prod)", data);
-				} catch (err) {
-					console.error("❌ Sheet logging failed:", err);
-				}
-			}
-			async function logProductToSheet({ sku, title, amazon_price, ebay_price, amazon_url }) {
-				try {
-					const endpoint = await getGoogleSheetUrl();
-					if (!endpoint) return;
-					await fetch(endpoint, {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({
-							sku,
-							title,
-							amazon_price,
-							ebay_price,
-							amazon_url
-						})
-					});
-				} catch (err) {
-					console.error("Sheet Logging Failed:", err);
-				}
-			}
 			return {
 				syncListing,
 				syncQueue: {
@@ -1815,10 +1723,6 @@
 				recordListingSyncError,
 				syncLog,
 				parseEbayCsv,
-				getGoogleSheetUrl,
-				logToSheetMinimal,
-				logToSheet,
-				logProductToSheet,
 				getAuthToken: () => {
 					if (typeof AuthHelper !== "undefined") return AuthHelper.getAuthToken();
 					return getAuthToken();
@@ -3279,6 +3183,21 @@
 		const reason = uploadStop?.all || uploadStop?.suppliers?.[supplier];
 		if (reason) throw new Error(reason);
 	}
+	/** Tells the Bulk Lister's worker how far this upload is, and returns its answer. */
+	function _tellBulkWorker(product, message) {
+		return new Promise((resolve) => {
+			try {
+				chrome.runtime.sendMessage({
+					...message,
+					uploadSessionId: product.__ssBulkSessionId
+				}, (resp) => {
+					resolve(chrome.runtime.lastError ? null : resp || null);
+				});
+			} catch (_) {
+				resolve(null);
+			}
+		});
+	}
 	window.SellerSuitUploader = {
 		_runSafetyChecks,
 		_checkOpen,
@@ -3356,10 +3275,15 @@
 			}
 			if (!categoryId) categoryId = categories[0].value;
 			console.log("[SS Uploader] Category ID:", categoryId);
+			if (product.bulkMode && (await _tellBulkWorker(product, { action: "BULK_BEFORE_DRAFT" }))?.ok !== true) throw new Error("Bulk item stopped before eBay was contacted.");
 			console.log("[SS Uploader] Creating listing draft...");
 			const [listingData, appData, parsedCsrf] = await api.createListing(adapted.prod_title, categoryId);
 			const { draftId, draftCsrfValue, epsData, listingModel, aspectNames } = api.extractListingDraft(listingData, appData, parsedCsrf);
 			console.log("[SS Uploader] Draft ID:", draftId, "— uploading images + fields...");
+			if (product.bulkMode) await _tellBulkWorker(product, {
+				action: "BULK_DRAFT_CREATED",
+				draftId
+			});
 			const _v0 = adapted.prod_variations && adapted.prod_variations[0] || {};
 			console.log("[SS Uploader] FINAL PAYLOAD →", {
 				title: adapted.prod_title,
@@ -3435,107 +3359,7 @@
 	//#region background/bulk-core.js
 	window.SSBulkCore = (() => {
 		"use strict";
-		const MIN_INTERVAL_MS = 30 * 1e3;
-		const MAX_INTERVAL_MS = 3600 * 1e3;
-		const DEFAULT_INTERVAL_MS = 60 * 1e3;
-		const TERMINAL = new Set([
-			"listed",
-			"failed",
-			"skipped"
-		]);
-		function sanitizeIntervalMs(seconds) {
-			const n = parseInt(seconds, 10);
-			if (isNaN(n) || n <= 0) return DEFAULT_INTERVAL_MS;
-			return Math.min(MAX_INTERVAL_MS, Math.max(MIN_INTERVAL_MS, n * 1e3));
-		}
-		/**
-		* Build a fresh job state from a START_BULK_JOB payload.
-		* @param {object} payload { items:[{id,url,overrides}], interval, settings }
-		*/
-		function createState(payload) {
-			return {
-				version: 2,
-				items: (Array.isArray(payload.items) ? payload.items : []).filter((it) => it && it.url && it.id).map((it) => ({
-					id: String(it.id),
-					url: String(it.url),
-					overrides: it.overrides && typeof it.overrides === "object" ? it.overrides : {},
-					status: "queued",
-					error: null,
-					listingId: null,
-					variationCount: null,
-					title: it.title || null,
-					image: it.image || null,
-					supplier: it.supplier || null,
-					startedAt: null,
-					finishedAt: null
-				})),
-				isRunning: false,
-				intervalMs: sanitizeIntervalMs(payload.interval),
-				settings: {
-					useAiTitle: !!(payload.settings && payload.settings.useAiTitle),
-					useAiDescription: !!(payload.settings && payload.settings.useAiDescription),
-					minQty: parseInt(payload.settings && payload.settings.minQty, 10) || 0,
-					allowLowQty: (payload.settings && payload.settings.allowLowQty) !== false
-				},
-				currentItemId: null,
-				startedAt: Date.now(),
-				updatedAt: Date.now()
-			};
-		}
-		function nextQueuedItem(state) {
-			if (!state || !Array.isArray(state.items)) return null;
-			return state.items.find((it) => it.status === "queued") || null;
-		}
-		function getItem(state, itemId) {
-			if (!state || !Array.isArray(state.items)) return null;
-			return state.items.find((it) => it.id === itemId) || null;
-		}
-		/** Immutable item patch; stamps finishedAt on terminal transitions. */
-		function patchItem(state, itemId, patch) {
-			const items = state.items.map((it) => {
-				if (it.id !== itemId) return it;
-				const next = {
-					...it,
-					...patch
-				};
-				if (TERMINAL.has(next.status) && !next.finishedAt) next.finishedAt = Date.now();
-				if (!TERMINAL.has(next.status)) next.finishedAt = null;
-				return next;
-			});
-			return {
-				...state,
-				items,
-				updatedAt: Date.now()
-			};
-		}
-		function isTerminal(status) {
-			return TERMINAL.has(status);
-		}
-		function counts(state) {
-			const c = {
-				total: 0,
-				queued: 0,
-				scraping: 0,
-				uploading: 0,
-				listed: 0,
-				failed: 0,
-				skipped: 0
-			};
-			for (const it of state && state.items || []) {
-				c.total++;
-				if (c[it.status] !== void 0) c[it.status]++;
-			}
-			return c;
-		}
-		/**
-		* Apply dashboard pre-upload overrides onto a scraped product — the
-		* user-edited tier of the data-priority rule. Manual values win and are
-		* source-flagged so a later re-scrape can never clobber them.
-		* Price override applies to single-listing products only; variation prices
-		* stay with the per-variant calculator output.
-		* @param {object} product normalized scraped product
-		* @param {object} overrides { title?, price?, sku? }
-		*/
+		/** What a seller typed always wins over what the supplier page says. */
 		function applyOverrides(product, overrides) {
 			if (!overrides || typeof overrides !== "object") return product;
 			const out = { ...product };
@@ -3549,95 +3373,195 @@
 				out.ebaySku = sku;
 				out.sku_source = "manual";
 			}
-			const price = parseFloat(overrides.price);
-			const hasVariants = !!out.hasVariants && Array.isArray(out.variants) && out.variants.length > 1;
-			if (!isNaN(price) && price > 0 && !hasVariants) {
+			const price = Number(overrides.price);
+			if (price > 0 && !hasVariations(out)) {
 				out.finalPrice = price;
 				out.price_source = "manual";
+				delete out.ebayFinalPrice;
 			}
 			return out;
 		}
-		/**
-		* Dashboard display snapshot for one scraped product. Image is the supplier
-		* CDN URL — internal preview only; public eBay images go through EPS.
-		*/
+		const hasVariations = (p) => !!p.hasVariants && Array.isArray(p.variants) && p.variants.length > 1;
+		/** What the dashboard shows for a product. The photo stays on the supplier's site. */
 		function summarizeProduct(product) {
 			const p = product || {};
 			const variants = Array.isArray(p.variants) ? p.variants : [];
 			return {
 				title: p.title || null,
 				image: Array.isArray(p.images) && p.images.find((u) => typeof u === "string" && u.startsWith("http")) || p.mainImage || null,
-				supplier: p.supplier || p.marketplace || null,
-				supplierId: p.sourceId || p.parentAsin || p.asin || null,
 				variationCount: variants.length || (p.hasVariants ? null : 1),
-				supplierPrice: parseFloat(p.price) || null,
-				ebayPrice: parseFloat(p.finalPrice) || null,
+				supplierPrice: Number.parseFloat(p.price) || null,
+				ebayPrice: Number.parseFloat(p.finalPrice) || null,
 				sku: p.ebaySku || null
 			};
 		}
-		/**
-		* Recover a persisted state after a service-worker / browser restart.
-		* - scraping items had no side effects yet → back to queued
-		* - uploading items are ambiguous (may have listed) → failed with guidance
-		* Returns { state, changed }.
-		*/
-		function recoverState(state) {
-			if (!state || !Array.isArray(state.items)) return {
-				state,
-				changed: false
+		/** An error that already knows how the item ends. */
+		function problem(code, message, { outcome = "failed", pause = null } = {}) {
+			const err = new Error(message);
+			err.bulk = {
+				outcome,
+				code,
+				message,
+				pause
 			};
-			let changed = false;
-			const items = state.items.map((it) => {
-				if (it.status === "scraping") {
-					changed = true;
-					return {
-						...it,
-						status: "queued",
-						error: null
-					};
+			return err;
+		}
+		const SITE = {
+			amazon: "Amazon",
+			walmart: "Walmart",
+			aliexpress: "AliExpress"
+		};
+		const siteName = (supplier) => SITE[supplier] || "the supplier";
+		/** Throws when this product must not be listed. Runs before eBay is contacted. */
+		function checkProduct(product, item) {
+			const site = siteName(item.supplier);
+			const want = String(item.supplierItemId || "").toUpperCase();
+			const found = [
+				product.asin,
+				product.parentAsin,
+				product.sourceId,
+				...(product.variants || []).flatMap((v) => [
+					v.asin,
+					v.supplierVariantId,
+					v.sourceId
+				])
+			].filter(Boolean).map((id) => String(id).toUpperCase());
+			if (want && found.length && !found.includes(want) && !String(product.url || "").toUpperCase().includes(want)) throw problem("wrong_page", `${site} opened a different product than the one in your link. Check the link.`);
+			if (!product.title) throw problem("page_failed", `The product page on ${site} could not be read. Open the link to see if the product still exists.`);
+			const variations = hasVariations(product) ? product.variants : null;
+			if (variations ? variations.every((v) => v.inStock === false) : product.inStock === false) throw problem("out_of_stock", `Out of stock on ${site}.`, { outcome: "skipped" });
+			const currency = String(product.currency || "USD").toUpperCase();
+			if (/^[A-Z]{3}$/.test(currency) && currency !== "USD") throw problem("not_usd", `${site} showed the price in ${currency}. Set ${site} to US dollars and a US delivery address, then try again.`);
+			if (!(product.images || []).some((u) => typeof u === "string" && /^(https?:|data:image)/.test(u))) throw problem("photos", `No product photo was found on ${site}.`);
+			if (!variations) {
+				const cost = Number.parseFloat(product.price) || 0;
+				const price = Number.parseFloat(product.finalPrice) || 0;
+				if (!cost && !(price && item.priceConfirmed)) throw problem("no_price", `No price was found on ${site}.`);
+				if (!price) throw problem("no_price", "No eBay price could be worked out. Check your Supplier Pricing settings, or type a price.");
+				if (price <= cost && !item.priceConfirmed) throw problem("below_cost", `Your eBay price $${price.toFixed(2)} is not above the cost $${cost.toFixed(2)}.`);
+			}
+		}
+		const RULES = [
+			[/^Bulk item stopped/i, () => [
+				"interrupted",
+				"Stopped before eBay was contacted.",
+				{ outcome: "requeue" }
+			]],
+			[/captcha|robot|are human/i, (s) => [
+				"captcha",
+				`${siteName(s)} asks you to confirm you are human. Open ${siteName(s)}, complete the check, then continue.`,
+				{
+					outcome: "requeue",
+					pause: "captcha"
 				}
-				if (it.status === "uploading") {
-					changed = true;
-					return {
-						...it,
-						status: "failed",
-						finishedAt: Date.now(),
-						error: "Interrupted during eBay upload (browser/extension restarted). Check your eBay drafts before retrying to avoid a duplicate."
-					};
+			]],
+			[/not logged into eBay|log ?in to eBay and try/i, () => [
+				"ebay_signed_out",
+				"You are signed out of eBay. Sign in on eBay.com, then continue.",
+				{
+					outcome: "requeue",
+					pause: "ebay_signed_out"
 				}
-				return it;
-			});
+			]],
+			[/selling limit|exceed(ed)? .*(limit|number of items)/i, () => [
+				"ebay_limit",
+				"eBay says you reached your selling limit. Ask eBay to raise it, or continue later.",
+				{
+					outcome: "requeue",
+					pause: "ebay_limit"
+				}
+			]],
+			[/limit reached|insufficient.credits|enough credits|subscription|trial expired/i, () => [
+				"limit",
+				"Your plan has no listings or credits left.",
+				{
+					outcome: "requeue",
+					pause: "limit"
+				}
+			]],
+			[/VeRO risk/i, (_, m) => [
+				"brand",
+				`Protected brand: ${(m.match(/brand\(s\): (.+?)\. /) || [])[1] || "see the title"}. Listing it can get your eBay account suspended.`,
+				{ outcome: "skipped" }
+			]],
+			[/^Duplicate: you already listed/i, () => [
+				"duplicate",
+				"You already have this product in your listings.",
+				{ outcome: "skipped" }
+			]],
+			[/check could not run/i, () => ["check_failed", "A safety check could not run, so nothing was listed. Try again in a few minutes."]],
+			[/can only list items as New/i, () => [
+				"not_new",
+				"This item is not new. SellerSuit only lists new items.",
+				{ outcome: "skipped" }
+			]],
+			[/Failed to fetch|NetworkError|Load failed/i, () => ["connection", "The connection was lost. Check your internet, then try again."]],
+			[/^Cannot find buybox|product JSON not found|product parse failed|Not an AliExpress product page|product title not found|Could not repair JSON|No supplier adapter/i, (s) => ["page_failed", `${siteName(s)} did not show a product page for this link. Open it to see if the product still exists.`]],
+			[/Could not read a price/i, (s) => ["no_price", `No price was found on ${siteName(s)}.`]],
+			[/No (sellable|active) variations|Zero variations|low on quantity/i, () => [
+				"out_of_stock",
+				"Every variation is out of stock or has no price.",
+				{ outcome: "skipped" }
+			]],
+			[/(below|equal to) the (original )?Supplier Price/i, () => ["below_cost", "The eBay price is not above the cost. Check your Supplier Pricing settings."]],
+			[/Final Price is missing|no valid price|price is missing/i, () => ["no_price", "No eBay price could be worked out. Check your Supplier Pricing settings, or type a price."]],
+			[/image uploads to eBay failed/i, () => ["photos", "eBay did not accept the product photos."]],
+			[/No eBay categories/i, () => ["no_category", "eBay did not suggest a category for this title. Try a clearer title."]],
+			[/^eBay rejected (?:listing draft|variations): (.+)/i, (_, m) => ["ebay_refused", `eBay refused it: ${m.replace(/^eBay rejected [a-z ]+: /i, "").slice(0, 200)}`]],
+			[/^Assertion failed|Duplicate variation combination/i, () => ["variations", "The variations on the supplier page could not be matched to eBay."]]
+		];
+		/** How an item ends after an error: { outcome, code, message, pause }. */
+		function outcomeOf(error, supplier) {
+			if (error && error.bulk) return error.bulk;
+			const text = String(error && error.message || error || "");
+			for (const [pattern, answer] of RULES) {
+				if (!pattern.test(text)) continue;
+				const [code, message, extra] = answer(supplier, text);
+				return {
+					outcome: "failed",
+					pause: null,
+					...extra,
+					code,
+					message
+				};
+			}
 			return {
-				state: changed ? {
-					...state,
-					items,
-					currentItemId: null,
-					updatedAt: Date.now()
-				} : state,
-				changed
+				outcome: "failed",
+				code: "unexpected",
+				pause: null,
+				message: `Something unexpected happened. Try again.${text ? ` (${text.slice(0, 160)})` : ""}`
 			};
 		}
-		const SCRAPE_TIMEOUT_MESSAGE = "Scraping timed out — the supplier page did not finish loading";
-		/** Detects errors that should pause the whole job, not just fail one item. */
-		function isJobBlockingError(message) {
-			const m = String(message || "");
-			return /CAPTCHA/i.test(m) || /not logged into eBay/i.test(m) || /Please Log In/i.test(m) || /(limit reached|Insufficient credits|INSUFFICIENT_CREDITS|not have enough credits|subscription|Trial expired)/i.test(m);
+		/** The result of a finished upload, as the server wants it. */
+		function uploadOutcome(result, supplier) {
+			const kept = {
+				draftId: result.draftId || null,
+				listingId: result.listingId || null
+			};
+			if (!result.success) return {
+				...outcomeOf(result, supplier),
+				result: kept
+			};
+			const saved = result.syncOk !== false;
+			return {
+				outcome: "listed",
+				code: saved ? null : "not_saved",
+				message: saved ? null : "The draft is on eBay, but it is not in your SellerSuit listings yet. We keep trying to add it.",
+				pause: null,
+				result: kept
+			};
 		}
+		/** A page that will never show the product: the supplier's own check for robots. */
+		const isBotPage = (url) => /\/errors\/validateCaptcha|walmart\.com\/blocked|\/_____tmd_____\/|\/punish/i.test(String(url || ""));
 		return {
-			MIN_INTERVAL_MS,
-			DEFAULT_INTERVAL_MS,
-			SCRAPE_TIMEOUT_MESSAGE,
-			sanitizeIntervalMs,
-			createState,
-			nextQueuedItem,
-			getItem,
-			patchItem,
-			isTerminal,
-			counts,
 			applyOverrides,
 			summarizeProduct,
-			recoverState,
-			isJobBlockingError
+			problem,
+			checkProduct,
+			outcomeOf,
+			uploadOutcome,
+			isBotPage,
+			siteName
 		};
 	})();
 	//#endregion
@@ -4070,6 +3994,7 @@
 		const { fail } = Core;
 		const ALARM = "ebay-order-sync";
 		const STATE_KEY = "orderSync";
+		const ORDER_PAGES_KEY = "orderPages";
 		const PROGRESS_KEY = "orderSyncProgress";
 		const RUN_KEY = "orderSyncRun";
 		const OLD_KEYS = [
@@ -4472,6 +4397,21 @@
 				lastCode: state?.lastCode || null
 			};
 		}
+		async function saveOrderPages(on) {
+			const state = await readState();
+			if (!state?.userId) throw fail("signed_out");
+			await chrome.storage.local.set({ [ORDER_PAGES_KEY]: {
+				userId: state.userId,
+				on,
+				at: Date.now()
+			} });
+		}
+		/** The last check before an opened order leaves this computer. */
+		async function orderPagesAllowed() {
+			const state = await readState();
+			const answer = (await chrome.storage.local.get(ORDER_PAGES_KEY))[ORDER_PAGES_KEY];
+			return !!state?.userId && answer?.userId === state.userId && answer.on === true;
+		}
 		async function signOut() {
 			session++;
 			if (currentRun) await call("order-sync", {
@@ -4497,351 +4437,497 @@
 			ensurePlan,
 			restore,
 			status,
-			signOut
+			saveOrderPages,
+			orderPagesAllowed,
+			signOut,
+			ensureSignedIn
 		};
 	})(typeof window !== "undefined" ? window : self);
 	//#endregion
 	//#region background/listing-runner.js
 	/**
-	* SellerSuit Bulk Listing Runner (v2)
+	* SellerSuit Bulk Lister worker.
 	*
-	* Background worker for the dashboard Bulk Lister. Processes queue items one
-	* at a time through the SAME pipeline the side panel uses:
-	*   supplier tab → adapter SCRAPE_VARIANTS (variants + pricing + normalizer)
-	*   → duplicate pre-check → dashboard overrides (manual tier)
-	*   → import_ebay-style uploadSessionId entry → eBay prelist tab
-	*   → SellerSuitUploader.run() (+ ebay_bulkedit for variations)
-	*   → BULK_ITEM_RESULT message back here → status + cleanup → next item.
+	* The server keeps the queue and hands out one item at a time. This file opens the
+	* supplier page, checks the product and passes it to the SAME uploader the side panel
+	* uses (SellerSuitUploader in the eBay tab). There is no second uploader here.
 	*
-	* There is intentionally NO second upload implementation here — the eBay
-	* upload, image handling, SKU/pricing and DB sync are the existing ones.
+	* Two rules keep a product from being listed twice:
+	* 1. The eBay tab asks before it creates a draft (beforeDraft). The server must say yes.
+	* 2. What this browser is doing is written down first, so after a crash it reports
+	*    "interrupted" and the server decides: before the draft the item waits again,
+	*    after it only the seller can tell.
 	*
-	* State is persisted to chrome.storage.local (BULK_STATE_KEY) after every
-	* transition so a service-worker restart resumes instead of losing the job.
-	* Scheduling uses chrome.alarms (MV3-safe), never bare setTimeout across items.
+	* eBay is only used through the seller's own signed-in browser. Nothing that can sign in
+	* to eBay is read, stored or sent.
 	*/
-	var BULK_STATE_KEY = "bulkJobStateV2";
-	var BULK_LOCK_KEY = "bulkUploadLock";
-	var BULK_ALARM_NEXT = "ss-bulk-next";
-	var BULK_ALARM_RESUME = "ss-bulk-resume";
-	var SCRAPE_TIMEOUT_MS = 150 * 1e3;
-	var UPLOAD_TIMEOUT_MS = 300 * 1e3;
-	var LOCK_STALE_MS = 300 * 1e3;
-	var bulkRuntime = {
-		state: null,
-		supplierTabId: null,
-		ebayTabId: null,
-		uploadWaiters: /* @__PURE__ */ new Map(),
-		processing: false
-	};
-	function bulkLog(message) {
-		console.log(`[Bulk Runner] ${message}`);
-	}
-	async function saveBulkState() {
-		if (!bulkRuntime.state) return;
-		await chrome.storage.local.set({ [BULK_STATE_KEY]: bulkRuntime.state });
-	}
-	async function loadBulkState() {
-		if (bulkRuntime.state) return bulkRuntime.state;
-		bulkRuntime.state = (await chrome.storage.local.get(BULK_STATE_KEY))[BULK_STATE_KEY] || null;
-		return bulkRuntime.state;
-	}
-	function broadcastToDashboard(message) {
-		try {
-			chrome.tabs.query({}, (tabs) => {
-				for (const tab of tabs) chrome.tabs.sendMessage(tab.id, message).catch(() => {});
-			});
-		} catch (_) {}
-	}
-	function notifyItemProgress(item) {
-		broadcastToDashboard({
-			type: "BULK_JOB_PROGRESS_UPDATE",
-			payload: {
-				itemId: item.id,
-				status: item.status,
-				error: item.error || null,
-				listingId: item.listingId || null,
-				variationCount: item.variationCount ?? null,
-				title: item.title || null,
-				image: item.image || null,
-				supplier: item.supplier || null,
-				supplierId: item.supplierId || null,
-				ebayPrice: item.ebayPrice ?? null,
-				supplierPrice: item.supplierPrice ?? null,
-				sku: item.sku || null,
-				counts: window.SSBulkCore.counts(bulkRuntime.state),
-				isRunning: !!(bulkRuntime.state && bulkRuntime.state.isRunning)
-			}
-		});
-	}
-	function notifyJobFinished(reason) {
-		broadcastToDashboard({
-			type: "BULK_JOB_FINISHED",
-			payload: {
-				reason: reason || "completed",
-				counts: window.SSBulkCore.counts(bulkRuntime.state)
-			}
-		});
-	}
-	function notifyJobPaused(reason) {
-		broadcastToDashboard({
-			type: "BULK_JOB_PAUSED",
-			payload: {
-				reason: reason || "paused",
-				counts: window.SSBulkCore.counts(bulkRuntime.state)
-			}
-		});
-	}
-	async function acquireUploadLock(itemId) {
-		const lock = (await chrome.storage.local.get(BULK_LOCK_KEY))[BULK_LOCK_KEY];
-		if (lock && lock.itemId !== itemId && Date.now() - (lock.at || 0) < LOCK_STALE_MS) return false;
-		await chrome.storage.local.set({ [BULK_LOCK_KEY]: {
-			itemId,
-			at: Date.now()
-		} });
-		return true;
-	}
-	async function releaseUploadLock(itemId) {
-		const lock = (await chrome.storage.local.get(BULK_LOCK_KEY))[BULK_LOCK_KEY];
-		if (!lock || lock.itemId === itemId) await chrome.storage.local.remove(BULK_LOCK_KEY);
-	}
-	async function processNextBulkItem() {
-		if (bulkRuntime.processing) return;
-		bulkRuntime.processing = true;
-		try {
-			await loadBulkState();
-			const state = bulkRuntime.state;
-			if (!state || !state.isRunning) return;
-			const item = window.SSBulkCore.nextQueuedItem(state);
-			if (!item) {
-				await finishBulkJob();
-				return;
-			}
-			if (!await acquireUploadLock(item.id)) {
-				bulkLog("Upload lock held elsewhere — retrying in 60s");
-				chrome.alarms.create(BULK_ALARM_NEXT, { delayInMinutes: 1 });
-				return;
-			}
-			state.currentItemId = item.id;
-			await transitionItem(item.id, {
-				status: "scraping",
-				error: null,
-				startedAt: Date.now()
-			});
-			bulkLog(`Processing ${item.url}`);
-			let product = null;
-			try {
-				product = await scrapeSupplierProduct(item.url, state.settings);
-				const summary = window.SSBulkCore.summarizeProduct(product);
-				await transitionItem(item.id, summary);
-				const dupId = product.parentAsin || product.asin || product.sourceId || null;
-				if (dupId && typeof AuthHelper !== "undefined") {
-					const dupResp = await AuthHelper.callEdgeFunction("check-duplicate", { asin: dupId });
-					if (!dupResp || dupResp.error || !dupResp.data || typeof dupResp.data.duplicate !== "boolean") throw new Error("Duplicate check could not run (" + (dupResp && dupResp.error || "no response") + ") — item not listed");
-					if (dupResp.data.duplicate) {
-						await finishItem(item.id, {
-							status: "skipped",
-							error: "Already listed (duplicate supplier ID)"
-						});
-						return scheduleNext();
-					}
-					product = {
-						...product,
-						forceDuplicateOverride: true
-					};
-				}
-				product = window.SSBulkCore.applyOverrides(product, item.overrides);
-				if (state.settings.useAiTitle) product = {
-					...product,
-					useAiTitle: true
+	(function(root) {
+		"use strict";
+		const Core = root.SSBulkCore;
+		const { problem } = Core;
+		const KEY = "bulkRun";
+		const ALARM = "ss-bulk-run";
+		const OLD_KEYS = ["bulkJobStateV2", "bulkUploadLock"];
+		const LOST_LIST = "sb1BulkQueue";
+		const OLD_ALARMS = ["ss-bulk-next", "ss-bulk-resume"];
+		const RENEW_MS = 2e4;
+		const SCRAPE_LIMIT_MS = 15e4;
+		const NO_ANSWER_MS = 3e4;
+		const UPLOAD_LIMIT_MS = 3e5;
+		let state = null;
+		let running = null;
+		let uploadDone = null;
+		let session = 0;
+		let wakes = 0;
+		const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+		let loading = null;
+		const load = () => loading ||= (async () => {
+			state = (await chrome.storage.local.get(KEY))[KEY] || { on: false };
+			if (!state.workerId) state.workerId = crypto.randomUUID();
+			const { [KEY]: browser } = await chrome.storage.session.get(KEY);
+			if (!browser || browser !== state.browser) {
+				state.browser = browser || crypto.randomUUID();
+				await chrome.storage.session.set({ [KEY]: state.browser });
+				state.windowId = null;
+				state.infoTabId = null;
+				if (state.current) state.current = {
+					...state.current,
+					tabId: null
 				};
-				if (state.settings.useAiDescription) product = {
-					...product,
-					useAiDescription: true
-				};
-				await transitionItem(item.id, { status: "uploading" });
-				const result = await uploadViaEbayTab(product, item.id);
-				if (result.success) await finishItem(item.id, {
-					status: "listed",
-					listingId: result.listingId,
-					variationCount: result.variationCount ?? (product.variants ? product.variants.length : 1)
-				});
-				else await failItem(item.id, result.error || "eBay upload failed");
-			} catch (error) {
-				const msg = error && error.message ? error.message : "Unknown error";
-				console.error(`[Bulk Runner] Item ${item.id} failed:`, msg);
-				await failItem(item.id, msg);
-				if (window.SSBulkCore.isJobBlockingError(msg)) {
-					bulkRuntime.state.isRunning = false;
-					await saveBulkState();
-					notifyJobPaused(msg);
-					bulkLog(`Job paused (blocking error): ${msg}`);
-					await releaseUploadLock(item.id);
-					return;
-				}
-			} finally {
-				await releaseUploadLock(item.id);
 			}
-			scheduleNext();
-		} finally {
-			bulkRuntime.processing = false;
+			return state;
+		})();
+		async function save(patch) {
+			await load();
+			Object.assign(state, patch);
+			await chrome.storage.local.set({ [KEY]: state });
 		}
-	}
-	async function finishBulkJob() {
-		const state = bulkRuntime.state;
-		if (!state) return;
-		state.isRunning = false;
-		state.currentItemId = null;
-		await saveBulkState();
-		await chrome.storage.local.remove(BULK_LOCK_KEY).catch(() => {});
-		bulkLog("All items processed");
-		notifyJobFinished("completed");
-	}
-	function scheduleNext() {
-		const state = bulkRuntime.state;
-		if (!state || !state.isRunning) return;
-		if (!window.SSBulkCore.nextQueuedItem(state)) {
-			finishBulkJob();
-			return;
+		async function saveCurrent(patch) {
+			if (!state.current) throw problem("interrupted", "Signed out.", { outcome: "requeue" });
+			await save({ current: {
+				...state.current,
+				...patch
+			} });
 		}
-		const minutes = Math.max(.5, state.intervalMs / 6e4);
-		chrome.alarms.create(BULK_ALARM_NEXT, { delayInMinutes: minutes });
-		bulkLog(`Next item in ${Math.round(minutes * 60)}s`);
-	}
-	async function transitionItem(itemId, patch) {
-		bulkRuntime.state = window.SSBulkCore.patchItem(bulkRuntime.state, itemId, patch);
-		await saveBulkState();
-		const item = window.SSBulkCore.getItem(bulkRuntime.state, itemId);
-		if (item) notifyItemProgress(item);
-	}
-	async function finishItem(itemId, patch) {
-		bulkRuntime.state.currentItemId = null;
-		await transitionItem(itemId, patch);
-	}
-	async function failItem(itemId, error) {
-		await finishItem(itemId, {
-			status: "failed",
-			error: String(error).slice(0, 500)
-		});
-	}
-	function scrapeSupplierProduct(url, settings) {
-		return new Promise((resolve, reject) => {
-			let done = false;
-			let pollInterval = null;
-			const cleanup = () => {
-				if (pollInterval) clearInterval(pollInterval);
-				if (bulkRuntime.supplierTabId) {
-					chrome.tabs.remove(bulkRuntime.supplierTabId).catch(() => {});
-					bulkRuntime.supplierTabId = null;
-				}
-			};
-			const timeout = setTimeout(() => {
-				if (done) return;
-				done = true;
-				cleanup();
-				reject(new Error(window.SSBulkCore.SCRAPE_TIMEOUT_MESSAGE));
-			}, SCRAPE_TIMEOUT_MS);
-			chrome.tabs.create({
+		/** Talks to the server. Renews the SellerSuit sign-in once when it has run out. */
+		async function call(body, retried = false) {
+			const res = await root.AuthHelper.callEdgeFunction("bulk-lister", body, { timeout: 2e4 });
+			if (!res.error) return res.data;
+			if (res.status === 401 && !retried) {
+				await root.SSOrderSync.ensureSignedIn();
+				return call(body, true);
+			}
+			const err = /* @__PURE__ */ new Error(`bulk-lister ${body.action} ${res.status}`);
+			err.status = res.status;
+			err.code = {
+				401: "signed_out",
+				409: "account_changed"
+			}[res.status];
+			throw err;
+		}
+		async function openTab(url) {
+			if (state.windowId) {
+				const tab = await chrome.tabs.create({
+					windowId: state.windowId,
+					url,
+					active: true
+				}).catch(() => null);
+				if (tab) return tab.id;
+			}
+			const win = await chrome.windows.create({
+				url: chrome.runtime.getURL("ui/bulk-window.html"),
+				focused: false,
+				width: 1100,
+				height: 800
+			}).catch(() => null);
+			await save({
+				windowId: win?.id || null,
+				infoTabId: win?.tabs?.[0]?.id || null
+			});
+			return (await chrome.tabs.create({
+				...win ? { windowId: win.id } : {},
 				url,
 				active: true
-			}, (tab) => {
-				if (chrome.runtime.lastError) {
-					clearTimeout(timeout);
-					return reject(new Error(chrome.runtime.lastError.message));
+			})).id;
+		}
+		const closeTab = (id) => id ? chrome.tabs.remove(id).catch(() => {}) : void 0;
+		/** Closes only our own tab. The window goes with it, unless the seller put pages in it. */
+		async function closeWindow() {
+			await closeTab(state.infoTabId);
+			await save({
+				windowId: null,
+				infoTabId: null
+			});
+		}
+		const WINDOW_CLOSED = () => problem("window_closed", "The SellerSuit window was closed. Continue when you are ready.", {
+			outcome: "requeue",
+			pause: "window_closed"
+		});
+		/** Asks the page once. Null: nobody on the page can answer yet. */
+		const askPage = (tabId, limit) => new Promise((done) => {
+			const timer = setTimeout(done, limit, null);
+			chrome.tabs.sendMessage(tabId, {
+				action: "SCRAPE_VARIANTS",
+				options: {
+					minQty: 0,
+					allowLowQty: true
 				}
-				bulkRuntime.supplierTabId = tab.id;
-				let scrapeInFlight = false;
-				pollInterval = setInterval(() => {
-					if (done || scrapeInFlight) return;
-					scrapeInFlight = true;
-					chrome.tabs.sendMessage(tab.id, {
-						action: "SCRAPE_VARIANTS",
-						options: {
-							minQty: settings.minQty || 0,
-							allowLowQty: settings.allowLowQty !== false
-						}
-					}, (response) => {
-						scrapeInFlight = false;
-						if (done) return;
-						if (chrome.runtime.lastError) return;
-						if (!response) return;
-						done = true;
-						clearTimeout(timeout);
-						cleanup();
-						if (response.success && response.data) resolve(response.data);
-						else reject(new Error(response && response.error || "Scrape failed"));
-					});
-				}, 3e3);
+			}, (answer) => {
+				clearTimeout(timer);
+				done(chrome.runtime.lastError ? null : answer || null);
 			});
 		});
-	}
-	/**
-	* Mirrors the import_ebay handler (message-router.js) but adds bulk metadata
-	* and awaits a BULK_ITEM_RESULT terminal signal from the eBay content scripts.
-	*/
-	function uploadViaEbayTab(product, bulkItemId) {
-		return new Promise((resolve) => {
-			const uploadSessionId = crypto.randomUUID();
-			const ebayUrl = `https://www.ebay.com/sl/prelist/suggest?sr=shBulkLister&uploadSessionId=${uploadSessionId}`;
-			const settle = (result) => {
-				if (bulkRuntime.ebayTabId) {
-					chrome.tabs.remove(bulkRuntime.ebayTabId).catch(() => {});
-					bulkRuntime.ebayTabId = null;
+		async function readProduct(item, stillMine) {
+			const tabId = await openTab(item.url);
+			await saveCurrent({ tabId });
+			const site = Core.siteName(item.supplier);
+			const end = Date.now() + SCRAPE_LIMIT_MS;
+			let loadedAt = 0;
+			try {
+				while (Date.now() < end) {
+					if (!stillMine()) throw problem("interrupted", "Another computer took over.", { outcome: "requeue" });
+					const tab = await chrome.tabs.get(tabId).catch(() => null);
+					if (!tab) throw WINDOW_CLOSED();
+					if (Core.isBotPage(tab.url)) throw new Error("captcha");
+					const answer = await askPage(tabId, end - Date.now());
+					if (answer) {
+						if (answer.success && answer.data) return answer.data;
+						throw new Error(answer.error || "The page could not be read");
+					}
+					if (tab.status !== "complete") loadedAt = 0;
+					else if (!loadedAt) loadedAt = Date.now();
+					else if (Date.now() - loadedAt > NO_ANSWER_MS) throw problem("page_failed", `${site} did not show a product page for this link. Open it to see if the product still exists.`);
+					await sleep(700);
 				}
-				chrome.storage.local.remove(uploadSessionId).catch(() => {});
-				resolve(result);
-			};
-			const timer = setTimeout(() => {
-				bulkRuntime.uploadWaiters.delete(uploadSessionId);
-				settle({
-					success: false,
-					error: "eBay upload timed out (5 min) — page stuck or eBay flow changed"
-				});
-			}, UPLOAD_TIMEOUT_MS);
-			bulkRuntime.uploadWaiters.set(uploadSessionId, {
-				timer,
-				resolve: (result) => settle(result)
+				throw problem("page_failed", `${site} took too long to answer. Try again.`);
+			} finally {
+				await closeTab(tabId);
+			}
+		}
+		async function refuseDuplicate(product) {
+			const id = product.parentAsin || product.asin || product.sourceId;
+			if (!id) return;
+			const res = await root.AuthHelper.callEdgeFunction("check-duplicate", { asin: id });
+			if (res.error || typeof res.data?.duplicate !== "boolean") throw new Error("Duplicate check could not run");
+			if (res.data.duplicate) throw new Error("Duplicate: you already listed this product");
+		}
+		async function upload(product) {
+			const uploadSessionId = crypto.randomUUID();
+			const bulkItemId = state.current.item.id;
+			await saveCurrent({
+				phase: "uploading",
+				sessionId: uploadSessionId,
+				tabId: null
 			});
-			(async () => {
-				const bulkProduct = {
+			await chrome.storage.local.set({ [uploadSessionId]: {
+				product: {
 					...product,
 					bulkMode: true
-				};
-				await chrome.storage.local.set({ [uploadSessionId]: {
-					product: bulkProduct,
-					isImported: false,
-					uploadType: "classic",
-					bulkMode: true,
-					bulkItemId,
-					stagedAt: Date.now()
-				} });
-				chrome.tabs.create({
-					url: ebayUrl,
-					active: true
-				}, (tab) => {
-					if (chrome.runtime.lastError) {
-						clearTimeout(timer);
-						bulkRuntime.uploadWaiters.delete(uploadSessionId);
-						settle({
-							success: false,
-							error: chrome.runtime.lastError.message
-						});
-						return;
-					}
-					bulkRuntime.ebayTabId = tab.id;
-				});
-			})().catch((e) => {
-				clearTimeout(timer);
-				bulkRuntime.uploadWaiters.delete(uploadSessionId);
-				settle({
-					success: false,
-					error: "Could not stage upload: " + (e && e.message ? e.message : e)
-				});
+				},
+				isImported: false,
+				uploadType: "classic",
+				bulkMode: true,
+				bulkItemId,
+				stagedAt: Date.now()
+			} });
+			await saveCurrent({
+				tabId: await openTab(`https://www.ebay.com/sl/prelist/suggest?sr=shBulkLister&uploadSessionId=${uploadSessionId}`),
+				uploadEnd: Date.now() + UPLOAD_LIMIT_MS
 			});
+			return waitForUpload();
+		}
+		/** Waits for the eBay tab's own answer, for its end, or for the time limit. */
+		async function waitForUpload() {
+			const { tabId, sessionId } = state.current;
+			try {
+				while (!state.current?.uploaded) {
+					if (Date.now() > state.current.uploadEnd) return {
+						success: false,
+						error: problem("page_failed", "eBay took too long to answer. Try again.")
+					};
+					if (!await chrome.tabs.get(tabId).catch(() => null)) {
+						await sleep(500);
+						if (state.current?.uploaded) break;
+						return {
+							success: false,
+							error: WINDOW_CLOSED()
+						};
+					}
+					await Promise.race([new Promise((done) => {
+						uploadDone = done;
+					}), sleep(2e3)]);
+				}
+				return state.current.uploaded;
+			} finally {
+				uploadDone = null;
+				await closeTab(tabId);
+				await chrome.storage.local.remove(sessionId).catch(() => {});
+			}
+		}
+		const isCurrentUpload = (msg) => !!state?.current && state.current.phase === "uploading" && state.current.sessionId === msg.uploadSessionId;
+		/** The eBay tab asks: may I create the draft now? Anything but a clear yes means no. */
+		async function beforeDraft(msg) {
+			await load();
+			if (!isCurrentUpload(msg) || state.current.asked) return { ok: false };
+			await saveCurrent({ asked: true });
+			try {
+				return { ok: (await call({
+					action: "before-draft",
+					claimId: state.current.claimId
+				})).ok === true };
+			} catch (err) {
+				console.warn("[bulk] before-draft", err.message);
+				return { ok: false };
+			}
+		}
+		/** eBay gave the draft a number. Keep it, whatever happens to the rest. */
+		async function draftCreated(msg) {
+			await load();
+			if (!isCurrentUpload(msg) || !msg.draftId) return { ok: false };
+			const { claimId } = state.current;
+			await saveCurrent({ draftId: String(msg.draftId) });
+			await call({
+				action: "draft-created",
+				claimId,
+				draftId: String(msg.draftId)
+			}).catch(() => {});
+			return { ok: true };
+		}
+		/** The eBay tab is done, well or badly. */
+		async function itemResult(msg) {
+			await load();
+			if (!isCurrentUpload(msg)) return { success: false };
+			if (!state.current.uploaded) await saveCurrent({ uploaded: {
+				success: !!msg.success,
+				error: msg.error || null,
+				draftId: msg.draftId || null,
+				listingId: msg.listingId || null,
+				variationCount: msg.variationCount || null,
+				syncOk: msg.syncOk !== false
+			} });
+			if (uploadDone) uploadDone();
+			else kick();
+			return { success: true };
+		}
+		async function work({ claimId, item, useAiTitle }) {
+			await save({ current: {
+				claimId,
+				item,
+				phase: "reading"
+			} });
+			let mine = true;
+			const renew = setInterval(() => {
+				call({
+					action: "renew",
+					claimId
+				}).then((r) => {
+					mine = r.ok === true;
+				}).catch(() => {});
+			}, RENEW_MS);
+			try {
+				let answer;
+				try {
+					let product = Core.applyOverrides(await readProduct(item, () => mine), item.overrides);
+					await saveCurrent({ summary: Core.summarizeProduct(product) });
+					Core.checkProduct(product, item);
+					await refuseDuplicate(product);
+					product = {
+						...product,
+						forceDuplicateOverride: true,
+						useAiTitle: !!useAiTitle && product.title_source !== "manual"
+					};
+					answer = answerOf(await upload(product));
+				} catch (err) {
+					console.warn("[bulk] item stopped:", err.message);
+					answer = Core.outcomeOf(err, item.supplier);
+				}
+				return await report(answer);
+			} finally {
+				clearInterval(renew);
+			}
+		}
+		const answerOf = (uploaded) => Core.uploadOutcome(uploaded.error?.bulk ? {
+			...uploaded,
+			bulk: uploaded.error.bulk
+		} : {
+			...uploaded,
+			message: uploaded.error
+		}, state.current.item.supplier);
+		/** Tells the server how the item ended. Kept here until the server has it. */
+		async function report(answer) {
+			if (!state.current) return;
+			const { claimId, summary, draftId, uploaded } = state.current;
+			await saveCurrent({ answer: {
+				action: "finish",
+				claimId,
+				outcome: answer.outcome,
+				code: answer.code,
+				message: answer.message,
+				pause: answer.pause,
+				result: {
+					...summary,
+					...answer.result,
+					draftId: answer.result?.draftId || draftId || null,
+					...uploaded?.variationCount ? { variationCount: uploaded.variationCount } : {}
+				}
+			} });
+			return sendAnswer();
+		}
+		async function sendAnswer() {
+			for (let tries = 0;; tries++) try {
+				await call(state.current.answer);
+				break;
+			} catch (err) {
+				if (err.status === 400) {
+					console.error("[bulk] refused result", state.current.answer);
+					break;
+				}
+				if (err.code || tries >= 3) throw err;
+				await sleep(2e3 * 2 ** tries);
+			}
+			await save({ current: null });
+		}
+		/** Something was in hand when this worker was stopped. End it before taking a new item. */
+		async function endLeftover() {
+			const c = state.current;
+			if (!c) return;
+			if (c.answer) return sendAnswer();
+			if (c.phase === "uploading" && c.tabId && c.uploadEnd) return report(answerOf(c.uploaded || await waitForUpload()));
+			await closeTab(c.tabId);
+			return report({
+				outcome: "requeue",
+				code: "interrupted",
+				message: "Chrome was closed while this item was being worked on."
+			});
+		}
+		async function loop() {
+			const mine = session;
+			await load();
+			let troubles = 0;
+			while (state.on && mine === session) {
+				let reply;
+				const asked = wakes;
+				try {
+					await root.SSOrderSync.ensureSignedIn();
+					await endLeftover();
+					if (!state.on || mine !== session) return;
+					reply = await call({
+						action: "claim",
+						workerId: state.workerId,
+						userId: state.userId,
+						version: chrome.runtime.getManifest().version
+					});
+					troubles = 0;
+					if (reply.status === "item") {
+						if (state.note) await save({ note: null });
+						await work(reply);
+						continue;
+					}
+				} catch (err) {
+					if (mine !== session) return;
+					const code = err.code === "signed_out" || err.code === "account_changed" ? err.code : null;
+					if (code) return stop(code);
+					console.warn("[bulk]", err.message);
+					await save({ note: "offline" });
+					if (++troubles >= 3) return;
+					await sleep(5e3);
+					continue;
+				}
+				if (reply.status === "wait") await sleep(Math.min(Math.max(reply.seconds, 1), 600) * 1e3);
+				else if (reply.status === "busy") return save({ note: "busy" });
+				else if (wakes === asked) return stop(null);
+			}
+		}
+		async function stop(note) {
+			await save({
+				on: false,
+				note
+			});
+			await chrome.alarms.clear(ALARM);
+			await closeWindow();
+		}
+		function kick() {
+			if (running) return running;
+			chrome.alarms.create(ALARM, { periodInMinutes: 1 });
+			const awake = setInterval(() => {
+				chrome.runtime.getPlatformInfo().catch(() => {});
+			}, 2e4);
+			running = loop().catch((err) => console.error("[bulk]", err)).finally(() => {
+				clearInterval(awake);
+				running = null;
+			});
+			return running;
+		}
+		/** The dashboard pressed Start or Continue, or was opened while the queue is running. */
+		async function wake({ userId } = {}) {
+			await load();
+			wakes++;
+			await save({
+				on: true,
+				userId: userId || null,
+				note: null
+			});
+			if (running) running.then(() => state.on ? kick() : void 0);
+			else kick();
+			return status();
+		}
+		async function status() {
+			await load();
+			return {
+				success: true,
+				version: chrome.runtime.getManifest().version,
+				on: !!state.on,
+				note: state.note || null,
+				itemId: state.current?.item?.id || null,
+				phase: state.current?.phase || null
+			};
+		}
+		async function signOut() {
+			session++;
+			await load();
+			await closeTab(state.current?.tabId);
+			await stop(null);
+			await save({
+				current: null,
+				userId: null
+			});
+		}
+		chrome.alarms.onAlarm.addListener((alarm) => {
+			if (alarm.name === ALARM) load().then(() => state.on ? kick() : chrome.alarms.clear(ALARM));
 		});
-	}
+		/** Every time the worker starts: go on if a run was cut off, and tidy up after older versions. */
+		async function restore() {
+			const { [LOST_LIST]: lost, bulkInbox } = await chrome.storage.local.get([LOST_LIST, "bulkInbox"]);
+			if (Array.isArray(lost) && lost.length) {
+				const inbox = Array.isArray(bulkInbox) ? bulkInbox : [];
+				const found = lost.filter((it) => it?.url && !inbox.some((x) => x.url === it.url)).map((it) => ({
+					id: crypto.randomUUID(),
+					url: it.url,
+					title: it.title || null,
+					image: it.image || null,
+					supplier: it.supplier || null,
+					addedAt: it.addedAt || Date.now()
+				}));
+				await chrome.storage.local.set({ bulkInbox: [...inbox, ...found] });
+			}
+			await chrome.storage.local.remove([...OLD_KEYS, LOST_LIST]);
+			await Promise.all(OLD_ALARMS.map((name) => chrome.alarms.clear(name)));
+			await load();
+			if (state.on) kick();
+		}
+		root.SSBulkRunner = {
+			ALARM,
+			wake,
+			status,
+			signOut,
+			restore,
+			beforeDraft,
+			draftCreated,
+			itemResult
+		};
+		restore().catch((err) => console.warn("[bulk] restore", err.message));
+	})(typeof window !== "undefined" ? window : self);
 	chrome.alarms.onAlarm.addListener((alarm) => {
-		if (alarm.name === BULK_ALARM_NEXT || alarm.name === BULK_ALARM_RESUME) processNextBulkItem();
 		if (window.SSSyncQueue && alarm.name === window.SSSyncQueue.ALARM) flushListingSyncQueue();
 	});
 	async function flushListingSyncQueue() {
@@ -4858,24 +4944,6 @@
 			const q = (await chrome.storage.local.get(window.SSSyncQueue.STORAGE_KEY))[window.SSSyncQueue.STORAGE_KEY];
 			if (Array.isArray(q) && q.length) chrome.alarms.create(window.SSSyncQueue.ALARM, { delayInMinutes: 1 });
 		} catch (_) {}
-	})();
-	(async () => {
-		try {
-			const state = await loadBulkState();
-			if (!state) return;
-			const { state: recovered, changed } = window.SSBulkCore.recoverState(state);
-			bulkRuntime.state = recovered;
-			if (changed) await saveBulkState();
-			if (recovered.isRunning && window.SSBulkCore.nextQueuedItem(recovered)) {
-				bulkLog("Recovered running job after restart — resuming in 15s");
-				chrome.alarms.create(BULK_ALARM_RESUME, { delayInMinutes: .25 });
-			} else if (recovered.isRunning) {
-				recovered.isRunning = false;
-				await saveBulkState();
-			}
-		} catch (e) {
-			console.warn("[Bulk Runner] recovery failed:", e && e.message);
-		}
 	})();
 	function getSafeListingSyncIdentity(payload = {}) {
 		return {
@@ -5089,11 +5157,7 @@
 		"GENERATE_AI_TITLES",
 		"GENERATE_DESCRIPTION",
 		"AI_REMOVE_BG",
-		"SAVE_TO_SHEET",
-		"LOG_TO_SHEET",
-		"logSheet",
-		"START_BULK_JOB",
-		"RESUME_BULK_JOB"
+		"BULK_WAKE"
 	]);
 	function cleanPrice(price) {
 		if (price === null || price === void 0) return null;
@@ -5545,6 +5609,13 @@
 					});
 					return;
 				}
+				if (!await SSOrderSync.orderPagesAllowed()) {
+					sendResponse({
+						ok: false,
+						error: "The seller has not agreed to save opened orders."
+					});
+					return;
+				}
 				const res = await AuthHelper.callEdgeFunction("sync-ebay-orders", request.payload);
 				const ok = !res.error && !res.data?.failed;
 				sendResponse({
@@ -5576,6 +5647,7 @@
 					}
 					if (request.cmd === "save") await SSOrderSync.saveSchedule(request.schedule);
 					else if (request.cmd === "seen") await SSOrderSync.seen();
+					else if (request.cmd === "orderPages") await SSOrderSync.saveOrderPages(request.on === true);
 					else if (request.cmd === "open") await openOrderSyncPage(request.page);
 					else if (request.cmd === "status") await SSOrderSync.ensurePlan();
 					else throw new Error("Unknown command");
@@ -5700,6 +5772,7 @@
 		if (request.action === "LOGOUT") {
 			(async () => {
 				try {
+					await SSBulkRunner.signOut();
 					await SSOrderSync.signOut();
 					await chrome.storage.local.remove(LOGOUT_STORAGE_KEYS);
 					await AuthHelper.clearNewAuthSession();
@@ -5730,12 +5803,17 @@
 			})();
 			return true;
 		}
-		if (request.action === "BULK_ITEM_RESULT") {
-			sendResponse(handleBulkItemResult(request));
-			return true;
-		}
-		if (request.action === "GET_BULK_STATE") {
-			getBulkState().then(sendResponse);
+		const bulk = {
+			BULK_BEFORE_DRAFT: "beforeDraft",
+			BULK_DRAFT_CREATED: "draftCreated",
+			BULK_ITEM_RESULT: "itemResult",
+			GET_BULK_STATE: "status"
+		}[request.action];
+		if (bulk) {
+			SSBulkRunner[bulk](request).then(sendResponse, () => sendResponse({
+				ok: false,
+				success: false
+			}));
 			return true;
 		}
 		if (!AuthHelper.isUnlocked()) {
@@ -5933,32 +6011,17 @@
 				}
 			})();
 			return true;
-		} else if (request.action === "logSheet") {
-			if (typeof SyncUtils !== "undefined") SyncUtils.logToSheet(request.payload);
-			return true;
 		} else if (request.action === "GET_PRODUCT_META") {
 			sendResponse({
 				success: true,
 				meta: { activeTab: sender.tab.id }
 			});
 			return true;
-		} else if (request.action === "START_BULK_JOB") {
-			if (typeof startBulkJob === "function") startBulkJob(request.payload).then(sendResponse);
-			return true;
-		} else if (request.action === "PAUSE_BULK_JOB") {
-			if (typeof pauseBulkJob === "function") pauseBulkJob().then(sendResponse);
-			else sendResponse({ success: true });
-			return true;
-		} else if (request.action === "RESUME_BULK_JOB") {
-			if (typeof startBulkJob === "function") startBulkJob(request.payload || {}).then(sendResponse);
-			return true;
-		} else if (request.action === "STOP_BULK_JOB") {
-			if (typeof stopBulkJob === "function") stopBulkJob().then(sendResponse);
-			else sendResponse({ success: true });
-			return true;
-		} else if (request.action === "LOG_TO_SHEET") {
-			if (typeof SyncUtils !== "undefined") SyncUtils.logProductToSheet(request.payload);
-			sendResponse({ success: true });
+		} else if (request.action === "BULK_WAKE") {
+			SSBulkRunner.wake(request).then(sendResponse, (e) => sendResponse({
+				success: false,
+				error: e.message
+			}));
 			return true;
 		} else if (request.action === "SYNC_LISTING") {
 			(async () => {
@@ -6106,32 +6169,6 @@
 					});
 				}
 			})();
-			return true;
-		} else if (request.action === "SAVE_TO_SHEET") {
-			const { title, sku, ebayPrice, amazonPrice, amazonUrl } = request.payload;
-			const row = [
-				(/* @__PURE__ */ new Date()).toLocaleDateString("en-US"),
-				title || "",
-				sku || "",
-				ebayPrice || "",
-				amazonPrice || "",
-				"",
-				"",
-				"",
-				"",
-				"",
-				"",
-				amazonUrl || ""
-			];
-			if (typeof SyncUtils !== "undefined") SyncUtils.getGoogleSheetUrl().then((endpoint) => {
-				if (!endpoint) return;
-				fetch(endpoint, {
-					method: "POST",
-					mode: "no-cors",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ row })
-				});
-			});
 			return true;
 		} else if (request.action === "GENERATE_TITLE") {
 			(async () => {

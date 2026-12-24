@@ -13,7 +13,7 @@
 //  10. Titles and downloading images                 [createTitleRowWithAnimation]
 //  11. Start-up                                      [initializeApp]
 //  12. Price calculator                              [openCalculator]
-//  13. Export, Google Sheets and SKUs                [getProductDataForExport]
+//  13. Export and SKUs                               [getProductDataForExport]
 //  14. Restart when the address changes              [startExtension]
 //
 // common/panel-extended.js calls some of these functions by name, so the
@@ -3113,35 +3113,6 @@ function calculatePrice() {
 
     if (!result) return;
     
-    const sku = document.getElementById('sku-input')?.value || '';
-    let selectedTitle = '';
-    const aiTitleDisplay = document.getElementById('ai-generated-title');
-    const isDefaultText = (t) => t.includes('Click "Generate"');
-    if (aiTitleDisplay && !isDefaultText(aiTitleDisplay.innerText)) {
-        selectedTitle = aiTitleDisplay.innerText.trim();
-    } else {
-        const selectedTitleRow = document.querySelector('#snipe-title-list .title-row.selected');
-        selectedTitle = selectedTitleRow ? selectedTitleRow.dataset.title : '';
-    }
-    const walmartLink = window.location.href;
-    
-    if (sku && selectedTitle) {
-      try {
-        chrome.runtime.sendMessage({
-          action: "logSheet",
-          payload: {
-            title: selectedTitle,
-            sku: sku,
-            ebay_price: result.finalPrice.toFixed(2),
-            source_price: walmartPrice.toFixed(2),
-            product_url: walmartLink
-          }
-        });
-      } catch(e) {
-        console.error("Sheet logging failed:", e);
-      }
-    }
-    
     const resultDiv = document.getElementById('calculator-result');
     const priceDiv = document.getElementById('final-price');
     
@@ -3496,60 +3467,6 @@ function formatDataForCopy(data) {
     return `${data.timestamp}\t${data.title}\t${data.sku}\t${data.sellPrice}\t${data.walmartPrice}\t${data.walmartLink}`;
 }
 
-// Helper function to send data to Google Sheets
-async function sendToGoogleSheets(data) {
-    try {
-        // PRIVACY: opt-in export only. No default endpoint — if the user has not
-        // configured their own Google Apps Script URL, nothing is sent.
-        const result = await chrome.storage.local.get('googleAppsScriptUrl');
-        const GOOGLE_SCRIPT_URL = result.googleAppsScriptUrl;
-        if (!GOOGLE_SCRIPT_URL) {
-            console.log('ℹ️ Sheet export skipped: user must configure an export endpoint in Settings');
-            return false;
-        }
-
-        const response = await fetch(GOOGLE_SCRIPT_URL, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(data)
-        });
-        
-        console.log('✅ Data sent to Google Sheets:', data);
-        return true;
-    } catch (error) {
-        console.error('❌ Error sending to Google Sheets:', error);
-        return false;
-    }
-}
-
-// Function to log pricing data to Google Sheets
-async function logToGoogleSheet(data) {
-    try {
-        // PRIVACY: opt-in export only. No default endpoint — if the user has not
-        // configured their own Google Apps Script URL, nothing is sent.
-        const result = await chrome.storage.local.get('googleAppsScriptUrl');
-        const GOOGLE_SHEET_WEBHOOK = result.googleAppsScriptUrl;
-        if (!GOOGLE_SHEET_WEBHOOK) {
-            console.log('ℹ️ Sheet export skipped: user must configure an export endpoint in Settings');
-            return;
-        }
-
-        fetch(GOOGLE_SHEET_WEBHOOK, {
-            method: "POST",
-            body: JSON.stringify(data),
-            headers: { "Content-Type": "application/json" }
-        })
-        .then(res => res.text())
-        .then(res => console.log("✅ Logged to Google Sheet:", res))
-        .catch(err => console.error("❌ Failed to log:", err));
-    } catch (error) {
-        console.error("❌ Failed to get webhook URL:", error);
-    }
-}
-
 // SKU Settings Functions
 async function loadSKUSettings() {
     try {
@@ -3614,38 +3531,6 @@ async function generateSKU() {
         
         await chrome.storage.local.set({ ebaySku: generatedSku });
         console.log('🔒 SKU saved to storage:', generatedSku);
-        
-        let selectedTitle = '';
-        const aiTitleDisplay = document.getElementById('ai-generated-title');
-        const isDefaultText = (t) => t.includes('Click "Generate"');
-        if (aiTitleDisplay && !isDefaultText(aiTitleDisplay.innerText)) {
-            selectedTitle = aiTitleDisplay.innerText.trim();
-        } else {
-            const selectedTitleRow = document.querySelector('#snipe-title-list .title-row.selected');
-            selectedTitle = selectedTitleRow ? selectedTitleRow.dataset.title : '';
-        }
-        const priceInput = document.getElementById('sell-it-for-input');
-        const ebayPrice = priceInput ? priceInput.value : '';
-        const walmartPriceInput = document.getElementById('supplier-price');
-        const walmartPrice = walmartPriceInput ? walmartPriceInput.value : '';
-        
-        if (selectedTitle && ebayPrice && walmartPrice) {
-          try {
-            chrome.runtime.sendMessage({
-              action: "SAVE_TO_SHEET",
-              payload: {
-                title: selectedTitle,
-                sku: generatedSku,
-                ebayPrice: ebayPrice,
-                walmartPrice: walmartPrice,
-                walmartUrl: window.location.href
-              }
-            });
-          } catch(e) {
-            console.error("Sheet logging failed:", e);
-          }
-        }
-        
     } catch (error) {
         console.error('❌ Error generating SKU:', error);
     }

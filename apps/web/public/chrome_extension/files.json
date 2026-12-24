@@ -63,6 +63,7 @@
   "sidepanel/side-panel.css",
   "sidepanel/side-panel.html",
   "src/image-uploader.js",
+  "ui/bulk-window.html",
   "ui/calculator.js",
   "ui/editor-popup.css",
   "ui/editor-popup.html",

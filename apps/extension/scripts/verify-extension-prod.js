@@ -69,6 +69,31 @@ for (const { file, usedBy } of findMissingFiles(DIST_DIR, path.resolve('.'))) {
   failed = true;
 }
 
+// The dashboard's own address. Without it the page says the extension is missing.
+const bridge = fs.readFileSync(path.join(DIST_DIR, 'content_scripts', 'bridge.js'), 'utf8');
+if (!bridge.includes("'https://app.sellersuit.com'")) {
+  console.error('❌ The bridge does not accept https://app.sellersuit.com');
+  failed = true;
+}
+
+// The store refuses a longer summary.
+const { description } = JSON.parse(fs.readFileSync(path.join(DIST_DIR, 'manifest.json'), 'utf8'));
+if (description.length > 132) {
+  console.error(`❌ The manifest description has ${description.length} characters. The store allows 132.`);
+  failed = true;
+}
+
+// An old package passes every check above, so also compare it with the code's age.
+const builtAt = fs.statSync(path.join(DIST_DIR, 'build', 'background.bundle.js')).mtimeMs;
+const SOURCES = ['background', 'common', 'content_scripts', 'sidepanel', 'src', 'suppliers', 'ui', 'manifest.prod.json'];
+const newer = SOURCES.flatMap((name) => (fs.statSync(name).isDirectory()
+  ? fs.readdirSync(name, { recursive: true }).map((file) => path.join(name, file))
+  : [name])).filter((file) => fs.statSync(file).isFile() && fs.statSync(file).mtimeMs > builtAt);
+if (newer.length) {
+  console.error(`❌ The package is older than the code (${newer[0]}). Run "npm run prepare:prod" again.`);
+  failed = true;
+}
+
 if (failed) {
   console.error('❌ Production Verification FAILED. Do not publish.');
   process.exit(1);

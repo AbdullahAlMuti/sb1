@@ -28,14 +28,6 @@ const ExtensionConfig = (() => {
     WEB_APP_AUTH: `${WEB_APP_DOMAIN}/auth`,
     WEB_APP_DASHBOARD: `${WEB_APP_DOMAIN}/dashboard`,
 
-    // Google Apps Script export endpoint.
-    // PRIVACY: intentionally EMPTY. Listing export is an opt-in feature that
-    // requires the user to configure their OWN Google Apps Script URL in
-    // Settings (validated against https://script.google.com/macros/s/<id>/exec).
-    // No developer-owned default is shipped, so no user data is ever sent to a
-    // developer-controlled server. See getGoogleSheetUrl() in common/sync-utils.js.
-    DEFAULT_GOOGLE_SHEET: '',
-
     // Backend API (same as web app)
     LOCAL_BACKEND: WEB_APP_DOMAIN,
     AI_REMOVE_BG: `${WEB_APP_DOMAIN}/v1/ai/remove-bg`
@@ -107,8 +99,6 @@ const ExtensionConfig = (() => {
     LEGACY_BACKUP_V1: 'legacyExtensionStorageBackup_v1',
 
     // Settings
-    GOOGLE_SHEET_URL: 'googleSheetUrl',
-    GOOGLE_APPS_SCRIPT_URL: 'googleAppsScriptUrl',
     GEMINI_API_KEY: 'geminiApiKey',
     REPLICATE_API_KEY: 'replicateApiKey',
 
